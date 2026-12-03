@@ -161,6 +161,56 @@ GitHub → Settings → Rules → Rulesets → New branch ruleset, target `main`
 - **Roll back:** Cloud Deploy → target → **Rollback**, or promote an older release.
 - **Find URLs:** `gcloud run services list --region=$REGION`.
 
+## Command cheat sheet
+
+```bash
+# --- Local development ---
+npm ci                      # install exact dependencies from package-lock.json
+npm run dev                 # dev server with hot reload (http://localhost:5173)
+npm run lint                # same lint CI runs
+npm run build               # same build CI runs
+docker build -t tgd-web:local . && docker run --rm -p 8080:8080 tgd-web:local
+                            # run the production container at http://localhost:8080
+
+# --- gcloud account (personal config, separate from any work account) ---
+gcloud config configurations activate tgd       # switch to this project's account
+gcloud config configurations activate default   # switch back
+gcloud config configurations list               # which one is active
+export REGION=us-central1 PIPE=tgd-web
+
+# --- Live services ---
+gcloud run services list --region=$REGION                      # all stages + URLs
+gcloud run services describe tgd-web-beta --region=$REGION     # one service's details
+gcloud run revisions list --service=tgd-web-prod --region=$REGION
+
+# --- Releases and promotion (same as the Cloud Deploy console buttons) ---
+gcloud deploy releases list --delivery-pipeline=$PIPE --region=$REGION
+gcloud deploy releases promote --release=<REL> --delivery-pipeline=$PIPE --region=$REGION --to-target=beta
+gcloud deploy releases promote --release=<REL> --delivery-pipeline=$PIPE --region=$REGION --to-target=prod
+gcloud deploy rollouts list --release=<REL> --delivery-pipeline=$PIPE --region=$REGION
+gcloud deploy rollouts approve <ROLLOUT> --release=<REL> --delivery-pipeline=$PIPE --region=$REGION
+gcloud deploy targets rollback prod --delivery-pipeline=$PIPE --region=$REGION
+
+# --- When something fails ---
+gcloud deploy rollouts describe <ROLLOUT> --release=<REL> --delivery-pipeline=$PIPE --region=$REGION
+gcloud logging read 'resource.type="build"' --freshness=15m --format='value(textPayload)' | grep -i error
+gcloud deploy rollouts retry-job <ROLLOUT> --release=<REL> --delivery-pipeline=$PIPE --region=$REGION \
+  --phase-id=stable --job-id=deploy          # or --job-id=verify for a failed smoke test
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="tgd-web-prod"' --limit=50
+
+# --- Pipeline definition changes (after editing deploy/clouddeploy.yaml) ---
+sed "s/PROJECT_ID/$(gcloud config get-value project)/g; s/REGION/$REGION/g" deploy/clouddeploy.yaml > /tmp/clouddeploy.yaml
+gcloud deploy apply --file=/tmp/clouddeploy.yaml --region=$REGION
+
+# --- Git flow (no gh CLI needed) ---
+git checkout main && git pull
+git checkout -b feat/<short-name>
+git add <files> && git commit -m "feat: ..."    # Conventional Commit style
+git push -u origin feat/<short-name>             # then open the PR link git prints
+```
+
+`<REL>` looks like `rel-7827548-1` (commit SHA + attempt). `<ROLLOUT>` looks like `rel-7827548-1-to-prod-0001`.
+
 ## Troubleshooting
 
 - **Rollout fails:** Cloud Deploy → the rollout → failed job → **Logs**, or `gcloud logging read 'resource.type="build"' --freshness=15m`. After fixing, click **Retry** on the failed job (no new release needed).
