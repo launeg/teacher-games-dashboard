@@ -1,0 +1,167 @@
+# Deployment
+
+## How code gets to production
+
+```
+PR ──► GitHub Actions: lint, build, docker build ──► ci-ok (required to merge)
+merge to main ──► build image once (tag = commit SHA) ──► Artifact Registry
+               ──► Cloud Deploy release ──► dev (auto) ──► beta (smoke test) ──► prod (approval)
+```
+
+| Stage | Cloud Run service | How it gets there |
+|---|---|---|
+| dev (alpha) | `tgd-web-dev` | Automatically on every merge to `main` |
+| beta | `tgd-web-beta` | Click **Promote** in Cloud Deploy. Smoke test must pass |
+| prod | `tgd-web-prod` | Click **Promote**, then **Approve** |
+
+The same image moves through every stage unchanged. Where to look:
+
+- **GitHub → Actions**: CI jobs for each PR and merge.
+- **GCP console → Cloud Deploy → `tgd-web`**: the pipeline, what's in each stage, promote/approve/rollback buttons.
+- **GCP console → Cloud Run**: the live services and their URLs.
+
+Files: `Dockerfile` + `nginx.conf` (container), `deploy/` (Cloud Deploy pipeline and Cloud Run services), `.github/workflows/pipeline.yml` (CI + release).
+
+Cost: everything scales to zero and stays within free tiers at prototype traffic. Each service is capped at 2–3 instances. Budget alerts are set below.
+
+## One-time setup
+
+Run these from the repo root. Use a **personal** Google account, not a work account.
+
+### 1. Variables
+
+```bash
+export PROJECT_ID=tgd-<something-unique>   # globally unique, lowercase
+export REGION=us-central1
+export GITHUB_REPO=launeg/teacher-games-dashboard
+```
+
+### 2. Project, billing, budget
+
+```bash
+# Separate gcloud "configuration" so a work account stays untouched.
+# Switch back later with: gcloud config configurations activate default
+gcloud config configurations create tgd
+gcloud auth login <your-personal-email>
+gcloud projects create $PROJECT_ID
+gcloud config set project $PROJECT_ID
+
+gcloud billing accounts list                      # copy the ACCOUNT_ID
+export BILLING_ACCOUNT=<ACCOUNT_ID>
+gcloud billing projects link $PROJECT_ID --billing-account=$BILLING_ACCOUNT
+
+# Email alerts at $1, $5, $10 of actual spend
+gcloud services enable billingbudgets.googleapis.com
+gcloud billing budgets create --billing-project=$PROJECT_ID --billing-account=$BILLING_ACCOUNT \
+  --display-name="tgd" --budget-amount=10USD \
+  --filter-projects=projects/$PROJECT_ID \
+  --threshold-rule=percent=0.1 --threshold-rule=percent=0.5 --threshold-rule=percent=1.0
+```
+
+### 3. APIs, image registry
+
+```bash
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
+  clouddeploy.googleapis.com cloudbuild.googleapis.com \
+  iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com
+
+gcloud artifacts repositories create tgd --repository-format=docker --location=$REGION
+
+# Keep only the 10 newest images so storage stays under the free 0.5 GB
+cat > /tmp/cleanup.json <<'EOF'
+[
+  {"name": "keep-recent", "action": {"type": "Keep"}, "mostRecentVersions": {"keepCount": 10}},
+  {"name": "delete-rest", "action": {"type": "Delete"}, "condition": {"tagState": "any"}}
+]
+EOF
+gcloud artifacts repositories set-cleanup-policies tgd --location=$REGION --policy=/tmp/cleanup.json --no-dry-run
+```
+
+### 4. Service accounts
+
+Two robot identities. `deploy-runner` is what Cloud Deploy runs as. `github-deployer` is what GitHub Actions runs as.
+
+```bash
+gcloud iam service-accounts create deploy-runner
+gcloud iam service-accounts create github-deployer
+export RUNNER=deploy-runner@$PROJECT_ID.iam.gserviceaccount.com
+export DEPLOYER=github-deployer@$PROJECT_ID.iam.gserviceaccount.com
+
+for role in roles/clouddeploy.jobRunner roles/run.developer roles/iam.serviceAccountUser; do
+  gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$RUNNER --role=$role --condition=None
+done
+
+for role in roles/artifactregistry.writer roles/clouddeploy.releaser roles/storage.admin; do
+  gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$DEPLOYER --role=$role --condition=None
+done
+# GitHub's identity may hand work to deploy-runner
+gcloud iam service-accounts add-iam-policy-binding $RUNNER \
+  --member=serviceAccount:$DEPLOYER --role=roles/iam.serviceAccountUser
+```
+
+### 5. Let GitHub log in to GCP without a stored key (Workload Identity Federation)
+
+```bash
+gcloud iam workload-identity-pools create github --location=global
+gcloud iam workload-identity-pools providers create-oidc github \
+  --location=global --workload-identity-pool=github \
+  --issuer-uri=https://token.actions.githubusercontent.com \
+  --attribute-mapping=google.subject=assertion.sub,attribute.repository=assertion.repository \
+  --attribute-condition="assertion.repository=='$GITHUB_REPO'"
+
+export PROJECT_NUMBER=$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)')
+gcloud iam service-accounts add-iam-policy-binding $DEPLOYER \
+  --role=roles/iam.workloadIdentityUser \
+  --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/$GITHUB_REPO"
+```
+
+Only workflows in this exact repo can use it.
+
+### 6. Create the pipeline
+
+```bash
+sed "s/PROJECT_ID/$PROJECT_ID/g; s/REGION/$REGION/g" deploy/clouddeploy.yaml > /tmp/clouddeploy.yaml
+gcloud deploy apply --file=/tmp/clouddeploy.yaml --region=$REGION
+```
+
+Re-run these two lines whenever `deploy/clouddeploy.yaml` changes.
+
+### 7. Tell GitHub where to deploy
+
+These are not secrets, so they are repository **variables**. In the browser: repo → Settings → Secrets and variables → Actions → **Variables** tab → New repository variable, once per row below. Or with the `gh` CLI:
+
+```bash
+gh auth login
+gh variable set GCP_PROJECT_ID   --repo $GITHUB_REPO --body "$PROJECT_ID"
+gh variable set GCP_REGION       --repo $GITHUB_REPO --body "$REGION"
+gh variable set GCP_DEPLOYER_SA  --repo $GITHUB_REPO --body "$DEPLOYER"
+gh variable set GCP_WIF_PROVIDER --repo $GITHUB_REPO \
+  --body "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/github"
+```
+
+### 8. Protect `main` (after the first PR has run CI once)
+
+GitHub → Settings → Rules → Rulesets → New branch ruleset, target `main`:
+
+- Require a pull request before merging (1 approval)
+- Require status checks to pass: `ci-ok`
+- Block force pushes
+- Allow squash merge only (Settings → General → Pull Requests)
+
+## Day to day
+
+- **Ship:** merge a PR. It lands in dev within a few minutes.
+- **Promote:** Cloud Deploy → `tgd-web` → the release → **Promote** (dev → beta, then beta → prod), then **Approve** for prod.
+- **Roll back:** Cloud Deploy → target → **Rollback**, or promote an older release.
+- **Find URLs:** `gcloud run services list --region=$REGION`.
+
+## Troubleshooting
+
+- **Release step fails with permission denied:** check the `github-deployer` roles in step 4 and that the GitHub variables in step 7 match.
+- **Site returns 403 Forbidden:** the services should be public through the `invoker-iam-disabled` annotation in `deploy/run/*.yaml`. If it isn't applied, run
+  `gcloud run services add-iam-policy-binding tgd-web-<stage> --region=$REGION --member=allUsers --role=roles/run.invoker`.
+- **Beta smoke test fails:** Cloud Deploy → the rollout → **Verify** job logs.
+
+## Later (not set up yet)
+
+Automatic promotion with bake time, canary rollouts, alarms and automatic rollback, deploy freeze windows, per-PR preview environments, a database, and Playwright tests in beta.

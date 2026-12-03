@@ -1,0 +1,42 @@
+# Skaffold tells Cloud Deploy which manifest to deploy for each stage.
+# The image is built by GitHub Actions, not here ("build once, deploy everywhere").
+apiVersion: skaffold/v4beta7
+kind: Config
+metadata:
+  name: tgd-web
+manifests:
+  rawYaml:
+    - run/service-dev.yaml
+deploy:
+  cloudrun: {}
+profiles:
+  - name: dev
+    manifests:
+      rawYaml:
+        - run/service-dev.yaml
+  - name: beta
+    manifests:
+      rawYaml:
+        - run/service-beta.yaml
+    # Smoke test that runs after every beta deploy. A failure blocks promotion to prod.
+    # Cloud Deploy passes the deployed service URL(s) in CLOUD_RUN_SERVICE_URLS.
+    verify:
+      - name: smoke-test
+        container:
+          name: smoke-test
+          image: curlimages/curl:8.11.1
+          command: ["/bin/sh"]
+          args:
+            - -c
+            - |
+              set -e
+              for url in $(echo "$CLOUD_RUN_SERVICE_URLS" | tr ',' ' '); do
+                echo "Checking $url"
+                curl -fsS -o /dev/null "$url/"
+                curl -fsS -o /dev/null "$url/teacher/games"
+              done
+              echo "Smoke test passed"
+  - name: prod
+    manifests:
+      rawYaml:
+        - run/service-prod.yaml

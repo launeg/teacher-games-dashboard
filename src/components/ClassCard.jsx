@@ -27,11 +27,4 @@ function ClassCard({ name, slug }) {
         </div>
     );
 }
-
-const cardStyle = {
-    border: "1px solid #ccc",
-    padding: "10px",
-    marginBottom: "10px",
-};
-
 export default ClassCard;

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import ClassCard from "../components/ClassCard";
 import AddClassModal from "../components/AddClassModal";
-import { useApp } from "../context/AppContext";
+import { useApp } from "../context/useApp";
 
 function TeacherDashboard() {
     const { classes, addClass } = useApp();
