@@ -28,6 +28,8 @@ Cost: everything scales to zero and stays within free tiers at prototype traffic
 
 Run these from the repo root. Use a **personal** Google account, not a work account.
 
+A brand-new project can return `PERMISSION_DENIED` for a few minutes even though you are Owner. Wait a minute and re-run the failed command.
+
 ### 1. Variables
 
 ```bash
@@ -87,9 +89,13 @@ gcloud iam service-accounts create github-deployer
 export RUNNER=deploy-runner@$PROJECT_ID.iam.gserviceaccount.com
 export DEPLOYER=github-deployer@$PROJECT_ID.iam.gserviceaccount.com
 
-for role in roles/clouddeploy.jobRunner roles/run.developer roles/iam.serviceAccountUser; do
+# run.admin (not run.developer): making a service public needs run.services.setIamPolicy
+for role in roles/clouddeploy.jobRunner roles/run.admin roles/iam.serviceAccountUser; do
   gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$RUNNER --role=$role --condition=None
 done
+# deploy-runner must be able to read the image it deploys
+gcloud artifacts repositories add-iam-policy-binding tgd --location=$REGION \
+  --member=serviceAccount:$RUNNER --role=roles/artifactregistry.reader
 
 for role in roles/artifactregistry.writer roles/clouddeploy.releaser roles/storage.admin; do
   gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$DEPLOYER --role=$role --condition=None
@@ -156,6 +162,8 @@ GitHub → Settings → Rules → Rulesets → New branch ruleset, target `main`
 - **Find URLs:** `gcloud run services list --region=$REGION`.
 
 ## Troubleshooting
+
+- **Rollout fails:** Cloud Deploy → the rollout → failed job → **Logs**, or `gcloud logging read 'resource.type="build"' --freshness=15m`. After fixing, click **Retry** on the failed job (no new release needed).
 
 - **Release step fails with permission denied:** check the `github-deployer` roles in step 4 and that the GitHub variables in step 7 match.
 - **Site returns 403 Forbidden:** the services should be public through the `invoker-iam-disabled` annotation in `deploy/run/*.yaml`. If it isn't applied, run
