@@ -28,6 +28,8 @@ Cost: everything scales to zero and stays within free tiers at prototype traffic
 
 Run these from the repo root. Use a **personal** Google account, not a work account.
 
+A brand-new project can return `PERMISSION_DENIED` for a few minutes even though you are Owner. Wait a minute and re-run the failed command.
+
 ### 1. Variables
 
 ```bash
@@ -87,9 +89,13 @@ gcloud iam service-accounts create github-deployer
 export RUNNER=deploy-runner@$PROJECT_ID.iam.gserviceaccount.com
 export DEPLOYER=github-deployer@$PROJECT_ID.iam.gserviceaccount.com
 
-for role in roles/clouddeploy.jobRunner roles/run.developer roles/iam.serviceAccountUser; do
+# run.admin (not run.developer): making a service public needs run.services.setIamPolicy
+for role in roles/clouddeploy.jobRunner roles/run.admin roles/iam.serviceAccountUser; do
   gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$RUNNER --role=$role --condition=None
 done
+# deploy-runner must be able to read the image it deploys
+gcloud artifacts repositories add-iam-policy-binding tgd --location=$REGION \
+  --member=serviceAccount:$RUNNER --role=roles/artifactregistry.reader
 
 for role in roles/artifactregistry.writer roles/clouddeploy.releaser roles/storage.admin; do
   gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$DEPLOYER --role=$role --condition=None
@@ -155,7 +161,59 @@ GitHub → Settings → Rules → Rulesets → New branch ruleset, target `main`
 - **Roll back:** Cloud Deploy → target → **Rollback**, or promote an older release.
 - **Find URLs:** `gcloud run services list --region=$REGION`.
 
+## Command cheat sheet
+
+```bash
+# --- Local development ---
+npm ci                      # install exact dependencies from package-lock.json
+npm run dev                 # dev server with hot reload (http://localhost:5173)
+npm run lint                # same lint CI runs
+npm run build               # same build CI runs
+docker build -t tgd-web:local . && docker run --rm -p 8080:8080 tgd-web:local
+                            # run the production container at http://localhost:8080
+
+# --- gcloud account (personal config, separate from any work account) ---
+gcloud config configurations activate tgd       # switch to this project's account
+gcloud config configurations activate default   # switch back
+gcloud config configurations list               # which one is active
+export REGION=us-central1 PIPE=tgd-web
+
+# --- Live services ---
+gcloud run services list --region=$REGION                      # all stages + URLs
+gcloud run services describe tgd-web-beta --region=$REGION     # one service's details
+gcloud run revisions list --service=tgd-web-prod --region=$REGION
+
+# --- Releases and promotion (same as the Cloud Deploy console buttons) ---
+gcloud deploy releases list --delivery-pipeline=$PIPE --region=$REGION
+gcloud deploy releases promote --release=<REL> --delivery-pipeline=$PIPE --region=$REGION --to-target=beta
+gcloud deploy releases promote --release=<REL> --delivery-pipeline=$PIPE --region=$REGION --to-target=prod
+gcloud deploy rollouts list --release=<REL> --delivery-pipeline=$PIPE --region=$REGION
+gcloud deploy rollouts approve <ROLLOUT> --release=<REL> --delivery-pipeline=$PIPE --region=$REGION
+gcloud deploy targets rollback prod --delivery-pipeline=$PIPE --region=$REGION
+
+# --- When something fails ---
+gcloud deploy rollouts describe <ROLLOUT> --release=<REL> --delivery-pipeline=$PIPE --region=$REGION
+gcloud logging read 'resource.type="build"' --freshness=15m --format='value(textPayload)' | grep -i error
+gcloud deploy rollouts retry-job <ROLLOUT> --release=<REL> --delivery-pipeline=$PIPE --region=$REGION \
+  --phase-id=stable --job-id=deploy          # or --job-id=verify for a failed smoke test
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="tgd-web-prod"' --limit=50
+
+# --- Pipeline definition changes (after editing deploy/clouddeploy.yaml) ---
+sed "s/PROJECT_ID/$(gcloud config get-value project)/g; s/REGION/$REGION/g" deploy/clouddeploy.yaml > /tmp/clouddeploy.yaml
+gcloud deploy apply --file=/tmp/clouddeploy.yaml --region=$REGION
+
+# --- Git flow (no gh CLI needed) ---
+git checkout main && git pull
+git checkout -b feat/<short-name>
+git add <files> && git commit -m "feat: ..."    # Conventional Commit style
+git push -u origin feat/<short-name>             # then open the PR link git prints
+```
+
+`<REL>` looks like `rel-7827548-1` (commit SHA + attempt). `<ROLLOUT>` looks like `rel-7827548-1-to-prod-0001`.
+
 ## Troubleshooting
+
+- **Rollout fails:** Cloud Deploy → the rollout → failed job → **Logs**, or `gcloud logging read 'resource.type="build"' --freshness=15m`. After fixing, click **Retry** on the failed job (no new release needed).
 
 - **Release step fails with permission denied:** check the `github-deployer` roles in step 4 and that the GitHub variables in step 7 match.
 - **Site returns 403 Forbidden:** the services should be public through the `invoker-iam-disabled` annotation in `deploy/run/*.yaml`. If it isn't applied, run

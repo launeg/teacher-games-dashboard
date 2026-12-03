@@ -30,6 +30,8 @@ profiles:
             - -c
             - |
               set -e
+              # Fail loudly rather than "pass" without checking anything.
+              [ -n "$CLOUD_RUN_SERVICE_URLS" ] || { echo "CLOUD_RUN_SERVICE_URLS is empty"; exit 1; }
               for url in $(echo "$CLOUD_RUN_SERVICE_URLS" | tr ',' ' '); do
                 echo "Checking $url"
                 curl -fsS -o /dev/null "$url/"
