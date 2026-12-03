@@ -1,5 +1,5 @@
 
-import { useApp } from "../context/AppContext";
+import { useApp } from "../context/useApp";
 import { useNavigate, useParams } from "react-router-dom";
 import { useEffect } from "react";
 

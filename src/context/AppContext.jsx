@@ -1,6 +1,5 @@
-import { createContext, useContext, useState, useEffect } from 'react';
-
-const AppContext = createContext();
+import { useState, useEffect } from 'react';
+import { AppContext } from './useApp';
 
 export function AppProvider({ children }) {
     // Load initial state from localStorage or use defaults
@@ -100,8 +99,4 @@ export function AppProvider({ children }) {
             {children}
         </AppContext.Provider>
     );
-}
-
-export function useApp() {
-    return useContext(AppContext);
 }
