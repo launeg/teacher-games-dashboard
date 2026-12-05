@@ -6,14 +6,10 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'coverage', 'test-results', 'playwright-report']),
+  globalIgnores(['**/dist', '**/coverage', '**/test-results', '**/playwright-report']),
   {
     files: ['**/*.{js,jsx,ts,tsx}'],
-    extends: [
-      js.configs.recommended,
-      reactHooks.configs.flat.recommended,
-      reactRefresh.configs.vite,
-    ],
+    extends: [js.configs.recommended],
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.browser,
@@ -28,6 +24,11 @@ export default defineConfig([
     },
   },
   {
+    // React apps
+    files: ['apps/web/**/*.{js,jsx,ts,tsx}'],
+    extends: [reactHooks.configs.flat.recommended, reactRefresh.configs.vite],
+  },
+  {
     files: ['**/*.{ts,tsx}'],
     extends: [tseslint.configs.recommended],
     rules: {
@@ -38,7 +39,7 @@ export default defineConfig([
   },
   {
     // Build tooling and end-to-end tests run in Node, not the browser.
-    files: ['*.config.{js,ts}', 'e2e/**'],
+    files: ['**/*.config.{js,ts}', '**/e2e/**'],
     languageOptions: { globals: globals.node },
   },
 ])
