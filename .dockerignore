@@ -1,12 +1,14 @@
-node_modules
-dist
+# Build context is the repo root; keep it small and free of local artifacts.
+**/node_modules
+**/dist
+**/coverage
+**/test-results
+**/playwright-report
 .git
 .github
+.idea
 deploy
 docs
-*.md
-Dockerfile
+**/*.md
+**/Dockerfile
 .dockerignore
-coverage
-test-results
-playwright-report

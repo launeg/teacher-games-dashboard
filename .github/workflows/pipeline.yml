@@ -72,7 +72,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: docker build -t tgd-web:ci .
+      - run: docker build -f apps/web/Dockerfile -t tgd-web:ci .
       - run: docker run -d --rm -p 8080:8080 tgd-web:ci
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
@@ -83,7 +83,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: playwright-report/
+          path: apps/*/playwright-report/
           retention-days: 7
 
   # The single required check for branch protection: passes only if every job above passed.
@@ -119,7 +119,7 @@ jobs:
       - name: Build and push image (built once, promoted unchanged to every stage)
         run: |
           gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
-          docker build -t "$IMAGE" .
+          docker build -f apps/web/Dockerfile -t "$IMAGE" .
           docker push "$IMAGE"
 
       - name: Create Cloud Deploy release (auto-deploys to dev)
