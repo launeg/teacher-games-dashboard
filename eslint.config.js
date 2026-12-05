@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'coverage']),
+  globalIgnores(['dist', 'coverage', 'test-results', 'playwright-report']),
   {
     files: ['**/*.{js,jsx,ts,tsx}'],
     extends: [
@@ -37,8 +37,8 @@ export default defineConfig([
     },
   },
   {
-    // Build tooling config runs in Node, not the browser.
-    files: ['*.config.{js,ts}'],
+    // Build tooling and end-to-end tests run in Node, not the browser.
+    files: ['*.config.{js,ts}', 'e2e/**'],
     languageOptions: { globals: globals.node },
   },
 ])

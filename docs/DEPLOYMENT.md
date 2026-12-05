@@ -3,7 +3,7 @@
 ## How code gets to production
 
 ```
-PR ──► GitHub Actions: lint, typecheck, tests + coverage, build, docker build ──► ci-ok (required to merge)
+PR ──► GitHub Actions: lint, typecheck, tests + coverage, build, end-to-end tests on the Docker image ──► ci-ok (required to merge)
 merge to main ──► build image once (tag = commit SHA) ──► Artifact Registry
                ──► Cloud Deploy release ──► dev (auto) ──► beta (smoke test) ──► prod (approval)
 ```
@@ -172,6 +172,10 @@ npm run typecheck           # TypeScript check (tsc -b), same as CI
 npm test                    # run all tests once (Vitest)
 npm run test:watch          # re-run tests as you edit
 npm run coverage            # tests + coverage gate, same as CI; HTML report in coverage/index.html
+npx playwright install chromium   # once, downloads the test browser
+npm run e2e                 # end-to-end tests (desktop + phone) against a local production build
+BASE_URL=https://<stage-url> npm run e2e   # same tests against a deployed stage
+npx playwright show-report  # open the last run's report (traces, screenshots)
 npm run build               # same build CI runs
 docker build -t tgd-web:local . && docker run --rm -p 8080:8080 tgd-web:local
                             # run the production container at http://localhost:8080
@@ -222,8 +226,9 @@ git push -u origin feat/<short-name>             # then open the PR link git pri
 - **Release step fails with permission denied:** check the `github-deployer` roles in step 4 and that the GitHub variables in step 7 match.
 - **Site returns 403 Forbidden:** the services should be public through the `invoker-iam-disabled` annotation in `deploy/run/*.yaml`. If it isn't applied, run
   `gcloud run services add-iam-policy-binding tgd-web-<stage> --region=$REGION --member=allUsers --role=roles/run.invoker`.
-- **Beta smoke test fails:** Cloud Deploy → the rollout → **Verify** job logs.
+- **Beta smoke test fails:** Cloud Deploy → the rollout → **Verify** job logs. To dig deeper, run the full browser tests against beta: `BASE_URL=<beta-url> npm run e2e`.
+- **End-to-end tests fail in CI:** the failed run has a `playwright-report` artifact. Download it, unzip, and open `index.html` for screenshots and a step-by-step trace.
 
 ## Later (not set up yet)
 
-Automatic promotion with bake time, canary rollouts, alarms and automatic rollback, deploy freeze windows, per-PR preview environments, a database, and Playwright tests in beta.
+Automatic promotion with bake time, canary rollouts, alarms and automatic rollback, deploy freeze windows, per-PR preview environments, a database, and Playwright tests as beta's verify step (they run in CI today).
