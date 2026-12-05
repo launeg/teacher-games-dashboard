@@ -83,18 +83,26 @@ gcloud artifacts repositories set-cleanup-policies tgd --location=$REGION --poli
 
 ### 4. Service accounts
 
-Two robot identities. `deploy-runner` is what Cloud Deploy runs as. `github-deployer` is what GitHub Actions runs as.
+Three robot identities. `web-runtime` is what the website itself runs as. `deploy-runner` is what Cloud Deploy runs as. `github-deployer` is what GitHub Actions runs as.
 
 ```bash
+gcloud iam service-accounts create web-runtime
 gcloud iam service-accounts create deploy-runner
 gcloud iam service-accounts create github-deployer
+export RUNTIME=web-runtime@$PROJECT_ID.iam.gserviceaccount.com
 export RUNNER=deploy-runner@$PROJECT_ID.iam.gserviceaccount.com
 export DEPLOYER=github-deployer@$PROJECT_ID.iam.gserviceaccount.com
 
+# web-runtime gets NO roles: a static site needs none. (Without it, Cloud Run would use the
+# default compute account, which has Editor on the whole project.)
+
 # run.admin (not run.developer): making a service public needs run.services.setIamPolicy
-for role in roles/clouddeploy.jobRunner roles/run.admin roles/iam.serviceAccountUser; do
+for role in roles/clouddeploy.jobRunner roles/run.admin; do
   gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$RUNNER --role=$role --condition=None
 done
+# deploy-runner may deploy services that run as web-runtime, and only that account
+gcloud iam service-accounts add-iam-policy-binding $RUNTIME \
+  --member=serviceAccount:$RUNNER --role=roles/iam.serviceAccountUser
 # deploy-runner must be able to read the image it deploys
 gcloud artifacts repositories add-iam-policy-binding tgd --location=$REGION \
   --member=serviceAccount:$RUNNER --role=roles/artifactregistry.reader
@@ -133,6 +141,14 @@ gcloud deploy apply --file=/tmp/clouddeploy.yaml --region=$REGION
 ```
 
 Re-run these two lines whenever `deploy/clouddeploy.yaml` changes.
+
+The default compute service account has Editor on the whole project and nothing should run as it. After the first rollout, remove that role:
+
+```bash
+export PROJECT_NUMBER=$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)')
+gcloud projects remove-iam-policy-binding $PROJECT_ID \
+  --member=serviceAccount:$PROJECT_NUMBER-compute@developer.gserviceaccount.com --role=roles/editor --condition=None
+```
 
 ### 7. Tell GitHub where to deploy
 

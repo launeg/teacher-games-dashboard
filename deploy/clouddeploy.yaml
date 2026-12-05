@@ -26,6 +26,8 @@ metadata:
 description: Alpha. Every merge to main lands here automatically.
 run:
   location: projects/PROJECT_ID/locations/REGION
+deployParameters:
+  runtimeServiceAccount: web-runtime@PROJECT_ID.iam.gserviceaccount.com   # what the service runs as
 executionConfigs:
   - usages: [RENDER, DEPLOY]
     serviceAccount: deploy-runner@PROJECT_ID.iam.gserviceaccount.com
@@ -37,6 +39,8 @@ metadata:
 description: Beta. Promoted from dev; runs smoke tests after deploying.
 run:
   location: projects/PROJECT_ID/locations/REGION
+deployParameters:
+  runtimeServiceAccount: web-runtime@PROJECT_ID.iam.gserviceaccount.com   # what the service runs as
 executionConfigs:
   - usages: [RENDER, DEPLOY, VERIFY]
     serviceAccount: deploy-runner@PROJECT_ID.iam.gserviceaccount.com
@@ -49,6 +53,8 @@ description: Production. Promotion requires a manual approval.
 requireApproval: true
 run:
   location: projects/PROJECT_ID/locations/REGION
+deployParameters:
+  runtimeServiceAccount: web-runtime@PROJECT_ID.iam.gserviceaccount.com   # what the service runs as
 executionConfigs:
   - usages: [RENDER, DEPLOY]
     serviceAccount: deploy-runner@PROJECT_ID.iam.gserviceaccount.com
