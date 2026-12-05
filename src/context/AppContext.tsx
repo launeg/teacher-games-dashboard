@@ -1,25 +1,23 @@
-import { useState, useEffect } from 'react';
-import { AppContext } from './useApp';
+import { useState, useEffect, type ReactNode } from 'react';
+import { slugify } from '../lib/slug';
+import { AppContext, type ClassRoom, type CurrentUser, type Game } from './useApp';
 
-export function AppProvider({ children }) {
+function loadSaved<T>(key: string, fallback: T): T {
+    const saved = localStorage.getItem(key);
+    return saved ? (JSON.parse(saved) as T) : fallback;
+}
+
+export function AppProvider({ children }: { children: ReactNode }) {
     // Load initial state from localStorage or use defaults
-    const [classes, setClasses] = useState(() => {
-        const saved = localStorage.getItem('classes');
-        return saved ? JSON.parse(saved) : [];
-    });
+    const [classes, setClasses] = useState<ClassRoom[]>(() => loadSaved<ClassRoom[]>('classes', []));
 
-    const [games, setGames] = useState(() => {
-        const saved = localStorage.getItem('games');
-        return saved ? JSON.parse(saved) : [
+    const [games, setGames] = useState<Game[]>(() => loadSaved<Game[]>('games', [
             { id: 1, title: 'Verbo Run', description: 'Practice verb conjugations in this infinite runner.', type: 'Platformer' },
             { id: 2, title: 'Palabra Match', description: 'Match Spanish words with their English meanings.', type: 'Puzzle' }
-        ];
-    });
+    ]));
 
-    const [currentUser, setCurrentUser] = useState(() => {
-        const saved = localStorage.getItem('currentUser');
-        return saved ? JSON.parse(saved) : null;
-    });
+    const [currentUser, setCurrentUser] = useState<CurrentUser | null>(() =>
+        loadSaved<CurrentUser | null>('currentUser', null));
 
     // Save to localStorage whenever state changes
     useEffect(() => {
@@ -39,23 +37,23 @@ export function AppProvider({ children }) {
     }, [currentUser]);
 
     // Actions
-    const addClass = (className) => {
+    const addClass = (className: string) => {
         const safeName = className.trim();
-        const newClass = {
+        const newClass: ClassRoom = {
             id: Date.now().toString(),
             name: safeName,
-            slug: safeName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""),
+            slug: slugify(safeName),
             games: []
         };
         setClasses([...classes, newClass]);
     };
 
-    const addGame = (game) => {
-        const newGame = { ...game, id: Date.now() };
+    const addGame = (game: Omit<Game, 'id'>) => {
+        const newGame: Game = { ...game, id: Date.now() };
         setGames([...games, newGame]);
     };
 
-    const assignGameToClass = (gameId, classId) => {
+    const assignGameToClass = (gameId: number, classId: string) => {
         setClasses(classes.map(cls => {
             // Find the class by name (since we use name/slug loosely here, but ideally ID)
             // For MVP we matched by name in the modal, let's support match by Name or ID if passed.
@@ -65,13 +63,14 @@ export function AppProvider({ children }) {
                 if (alreadyExists) return cls;
 
                 const gameToAdd = games.find(g => g.id === gameId);
+                if (!gameToAdd) return cls;
                 return { ...cls, games: [...cls.games, gameToAdd] };
             }
             return cls;
         }));
     };
 
-    const loginStudent = (name, classNameSlug) => {
+    const loginStudent = (name: string, classNameSlug: string) => {
         // Find class to validation
         const targetClass = classes.find(c => c.slug === classNameSlug);
         if (targetClass) {

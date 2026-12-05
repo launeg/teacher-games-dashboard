@@ -1,0 +1,5 @@
+// Root config: just points at the two real configs. Run `npm run typecheck`.
+{
+  "files": [],
+  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]
+}

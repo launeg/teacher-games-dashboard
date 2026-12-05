@@ -3,7 +3,7 @@
 ## How code gets to production
 
 ```
-PR ──► GitHub Actions: lint, build, docker build ──► ci-ok (required to merge)
+PR ──► GitHub Actions: lint, typecheck, tests + coverage, build, docker build ──► ci-ok (required to merge)
 merge to main ──► build image once (tag = commit SHA) ──► Artifact Registry
                ──► Cloud Deploy release ──► dev (auto) ──► beta (smoke test) ──► prod (approval)
 ```
@@ -168,6 +168,10 @@ GitHub → Settings → Rules → Rulesets → New branch ruleset, target `main`
 npm ci                      # install exact dependencies from package-lock.json
 npm run dev                 # dev server with hot reload (http://localhost:5173)
 npm run lint                # same lint CI runs
+npm run typecheck           # TypeScript check (tsc -b), same as CI
+npm test                    # run all tests once (Vitest)
+npm run test:watch          # re-run tests as you edit
+npm run coverage            # tests + coverage gate, same as CI; HTML report in coverage/index.html
 npm run build               # same build CI runs
 docker build -t tgd-web:local . && docker run --rm -p 8080:8080 tgd-web:local
                             # run the production container at http://localhost:8080
