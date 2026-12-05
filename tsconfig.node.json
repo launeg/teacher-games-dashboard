@@ -1,4 +1,4 @@
-// Build tooling that runs in Node (vite.config.ts).
+// Code that runs in Node: build tooling and the Playwright end-to-end tests.
 {
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "strict": true
   },
-  "include": ["vite.config.ts"]
+  "include": ["vite.config.ts", "playwright.config.ts", "e2e"]
 }

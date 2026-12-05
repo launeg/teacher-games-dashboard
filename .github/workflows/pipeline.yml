@@ -61,16 +61,35 @@ jobs:
       - run: npm ci
       - run: npm run build
 
-  docker:
+  # Builds the production image, runs it, and drives it with Playwright (desktop + phone).
+  # Tests the real nginx config too, e.g. deep links like /teacher/games.
+  e2e:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - run: docker build -t tgd-web:ci .
+      - run: docker run -d --rm -p 8080:8080 tgd-web:ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+        env:
+          BASE_URL: http://localhost:8080
+      - name: Upload test report (open index.html to see traces and screenshots)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
 
   # The single required check for branch protection: passes only if every job above passed.
   ci-ok:
     if: always()
-    needs: [lint, typecheck, test, build, docker]
+    needs: [lint, typecheck, test, build, e2e]
     runs-on: ubuntu-latest
     steps:
       - run: |

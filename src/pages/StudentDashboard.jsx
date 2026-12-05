@@ -10,7 +10,7 @@ function StudentDashboard() {
 
     useEffect(() => {
         if (!currentUser) {
-            navigate(`/ class/ ${className} `);
+            navigate(`/class/${className}`);
         }
     }, [currentUser, navigate, className]);
 
@@ -30,7 +30,7 @@ function StudentDashboard() {
                     <div className="bg-brand-yellow/20 text-yellow-700 px-4 py-2 rounded-full font-bold text-sm">
                         🏆 Puntos: 0
                     </div>
-                    <button onClick={() => { logout(); navigate(`/ class/ ${className} `); }} className="text-sm font-bold text-slate-400 hover:text-brand-blue">
+                    <button onClick={() => { logout(); navigate(`/class/${className}`); }} className="text-sm font-bold text-slate-400 hover:text-brand-blue">
                         Logout
                     </button>
                 </div>
