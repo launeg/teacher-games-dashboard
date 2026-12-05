@@ -12,6 +12,10 @@ spec:
         autoscaling.knative.dev/minScale: "0"   # scale to zero when idle = free
         autoscaling.knative.dev/maxScale: "2"   # hard cap so a traffic spike can't run up a bill
     spec:
+      # Runs as a dedicated service account with no project roles (a static site needs none),
+      # instead of the default compute account, which has Editor on the whole project.
+      # The real email comes from the target's deployParameters (deploy/clouddeploy.yaml).
+      serviceAccountName: web-runtime # from-param: ${runtimeServiceAccount}
       containers:
         - image: app
           ports:
