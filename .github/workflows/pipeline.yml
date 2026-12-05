@@ -27,6 +27,29 @@ jobs:
       - run: npm ci
       - run: npm run lint
 
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Fails if coverage drops below the floor in vite.config.ts
+      - run: npm run coverage
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -47,7 +70,7 @@ jobs:
   # The single required check for branch protection: passes only if every job above passed.
   ci-ok:
     if: always()
-    needs: [lint, build, docker]
+    needs: [lint, typecheck, test, build, docker]
     runs-on: ubuntu-latest
     steps:
       - run: |
