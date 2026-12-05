@@ -1,0 +1,24 @@
+name: Task
+description: Engineering work that isn't a user-facing feature (setup, refactor, docs, infrastructure)
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be true when this is done, and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checkable statements. The PR must show evidence for each one.
+      placeholder: |
+        - CI runs X on every PR
+        - `npm run Y` works from the repo root
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope

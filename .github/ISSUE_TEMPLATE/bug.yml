@@ -1,0 +1,48 @@
+name: Bug
+description: Something doesn't work the way it should
+labels: ["bug"]
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to …
+        2. Click …
+        3. See …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happens instead
+      description: Include the error message, a screenshot, or browser console output if there is one.
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where
+      options:
+        - Local
+        - dev
+        - beta
+        - prod
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Device and browser
+      placeholder: e.g. school Chromebook, Chrome 142; iPhone, Safari
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria for the fix
+      description: How we'll know it's fixed. Usually "the steps above now do X", plus a test that fails before the fix.
