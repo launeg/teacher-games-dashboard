@@ -1,0 +1,43 @@
+name: Feature
+description: Something a teacher or student should be able to do
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: story
+    attributes:
+      label: User story
+      description: Who wants what, and why.
+      placeholder: As a teacher, I want to … so that …
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: >
+        Checkable statements that must all be true for this to be done. The PR must show evidence for
+        each one (test, screenshot, CI run). Include at least one failure or authorization case.
+      placeholder: |
+        - Given a teacher with two classes, when they open the dashboard, then both classes are listed
+        - Given a student from another class, when they open this class's link, then they cannot see its games
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What this deliberately does not include.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes, designs, links
+      description: Mockups, related issues, open questions, data or API changes you expect.
+  - type: dropdown
+    id: size
+    attributes:
+      label: Rough size
+      description: If it's bigger than M, split it into smaller issues.
+      options:
+        - S (under a day)
+        - M (a few days)
+        - L (split this up)
