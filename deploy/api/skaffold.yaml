@@ -33,6 +33,8 @@ profiles:
               for url in $(echo "$CLOUD_RUN_SERVICE_URLS" | tr ',' ' '); do
                 echo "Checking $url"
                 curl -fsS "$url/api/health" | grep -q '"status":"ok"'
+                # The database is reachable with this stage's credentials (wakes it if suspended).
+                curl -fsS --max-time 30 "$url/api/ready" | grep -q '"database":"ok"'
                 # Errors come back as Problem Details, not an HTML page.
                 curl -sS -o /dev/null -w '%{content_type}' "$url/api/does-not-exist" | grep -q 'application/problem+json'
               done

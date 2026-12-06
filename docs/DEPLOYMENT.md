@@ -80,7 +80,8 @@ GitHub → Settings → Rules → Rulesets → New branch ruleset, target `main`
 ## Day to day
 
 - **Ship:** merge a PR. It lands in dev within a few minutes.
-- **Promote:** Cloud Deploy → the pipeline → the release → **Promote** (dev → beta, then beta → prod), then **Approve** for prod. By default promote `tgd-api` before `tgd-web`. It's a habit, not a requirement: both apps must work in either order and after either one is rolled back ("API changes" in AGENTS.md). The one real dependency is the first ever beta deploy: the website's smoke test calls `/api/health`, so `api-beta` must exist.
+- **Promote:** Cloud Deploy → the pipeline → the release → **Promote** (dev → beta, then beta → prod), then **Approve** for prod. Promote `tgd-api` and `tgd-web` in any order, or only one of them: each must work with the other a version ahead or behind, including after a rollback ("API changes" in AGENTS.md).
+- **If an API rollout fails** (Cloud Deploy shows it as Failed), the previous version is still serving. The usual cause is a failed database migration: look for `migrations failed` in the stage's API logs. GitHub Actions stays green, because the rollout happens after the release job finishes.
 - **Roll back:** Cloud Deploy → target → **Rollback**, or promote an older release.
 - **Find URLs:** `gcloud run services list --region=$REGION`.
 

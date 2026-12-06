@@ -4,6 +4,7 @@ import { HTTPException } from 'hono/http-exception'
 import { requestId } from 'hono/request-id'
 import { secureHeaders } from 'hono/secure-headers'
 import type { Config } from './config'
+import type { Database } from './db/client'
 import type { AppEnv } from './env'
 import { ApiError, ProblemSchema, problemResponse } from './errors'
 import { traceFields, type Logger } from './logger'
@@ -15,6 +16,7 @@ export const MAX_BODY_BYTES = 1024 * 1024
 export interface Deps {
   config: Config
   logger: Logger
+  database: Database
 }
 
 /**
@@ -22,7 +24,7 @@ export interface Deps {
  * with app.request(...). Every route lives under /api, the same path the web app's nginx
  * forwards, so URLs are identical locally, behind nginx, and on the API's own URL.
  */
-export function createApp({ config, logger }: Deps) {
+export function createApp({ config, logger, database }: Deps) {
   const app = new OpenAPIHono<AppEnv>()
 
   // 1. Every request gets an ID (returned in the X-Request-Id header) ...
@@ -68,7 +70,7 @@ export function createApp({ config, logger }: Deps) {
   )
 
   // Routes. Each module adds one line here.
-  app.route('/api', healthRoutes(config))
+  app.route('/api', healthRoutes(config, database))
 
   // The API's machine-readable description, generated from the route schemas above.
   // Problem is listed even before a route references it, so clients know the error shape.
