@@ -26,11 +26,12 @@ resource "google_service_account" "web_runtime" {
   display_name = "Cloud Run runtime for tgd-web (no roles: static site)"
 }
 
-# What the API runs as. No roles yet; it gets exactly what it needs as features arrive
-# (for example, reading its database connection secret).
+# What the API runs as: one account per stage, so code running in dev can never read prod's
+# secrets. No project roles; each reads only its own stage's database secret (neon.tf).
 resource "google_service_account" "api_runtime" {
-  account_id   = "api-runtime"
-  display_name = "Cloud Run runtime for tgd-api"
+  for_each     = var.stages
+  account_id   = "api-runtime-${each.key}"
+  display_name = "Cloud Run runtime for tgd-api-${each.key}"
 }
 
 # What Cloud Deploy runs as (render, deploy, verify jobs).
@@ -64,7 +65,10 @@ resource "google_project_iam_member" "robots" {
 
 # deploy-runner may deploy services that run as the app runtime accounts, and no other account.
 resource "google_service_account_iam_member" "deploy_runner_uses_runtime" {
-  for_each           = { web = google_service_account.web_runtime.name, api = google_service_account.api_runtime.name }
+  for_each = merge(
+    { web = google_service_account.web_runtime.name },
+    { for stage, sa in google_service_account.api_runtime : "api-${stage}" => sa.name },
+  )
   service_account_id = each.value
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${google_service_account.deploy_runner.email}"

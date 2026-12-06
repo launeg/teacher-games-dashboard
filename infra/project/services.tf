@@ -12,6 +12,7 @@ locals {
     "logging.googleapis.com",
     "monitoring.googleapis.com",
     "run.googleapis.com",
+    "secretmanager.googleapis.com", # database connection strings
     "serviceusage.googleapis.com",
     "storage.googleapis.com",
     "sts.googleapis.com",

@@ -1,0 +1,54 @@
+# Local development stack. Day to day, run only the database here and the apps with hot reload:
+#   npm run db:up        Postgres on localhost:55432 (data kept in a Docker volume)
+#   npm run dev:api      API on :8081   |   npm run dev   website on :5173
+# To run the production containers together (like CI's end-to-end job):
+#   npm run stack        website on http://localhost:18080, API behind it at /api
+#
+# Ports are deliberately non-default so this never collides with other projects on the machine.
+name: tgd
+
+services:
+  db:
+    # Same major version as the Neon branches in dev/beta/prod, so migrations behave the same.
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: tgd
+      POSTGRES_PASSWORD: tgd # local only; never used anywhere else
+      POSTGRES_DB: tgd
+    ports:
+      - "127.0.0.1:55432:5432" # reachable from this machine only
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tgd -d tgd"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    profiles: [full]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      args:
+        APP_VERSION: local
+    environment:
+      STAGE: local
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    profiles: [full]
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      API_ORIGIN: http://api:8080
+    ports:
+      - "127.0.0.1:18080:8080"
+    depends_on:
+      - api
+
+volumes:
+  db-data:

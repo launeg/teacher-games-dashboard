@@ -26,7 +26,14 @@ OpenTofu authenticates with a short-lived token from the `tgd` gcloud configurat
 export CLOUDSDK_ACTIVE_CONFIG_NAME=tgd
 export GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)   # valid ~1 hour
 export TF_VAR_billing_account=$(gcloud billing projects describe tgd-nwang --format='value(billingAccountName.basename())')
+export NEON_API_KEY=$(gcloud secrets versions access latest --secret=neon-api-key --project=tgd-nwang-infra)   # the database (neon.tf)
 ```
+
+### Neon notes
+
+- **New database role?** Neon's provider can't read a role's password in the same run that creates it. Apply the role first (`tofu apply -target=neon_role.app`), then apply everything.
+- **Rotate a stage's password:** reset the role's password in Neon's console, then bump `secret_data_wo_version` in `neon.tf` and apply. The new connection string goes straight to Secret Manager; passwords never enter OpenTofu state.
+- **Never "reset from parent" on dev or beta** once prod holds real student data: that copies prod's data into them.
 
 ## Making a change
 

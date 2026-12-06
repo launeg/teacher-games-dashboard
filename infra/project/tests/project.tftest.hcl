@@ -1,10 +1,38 @@
-# Unit tests for the project stack. They run against a mocked Google provider: no cloud
+# Unit tests for the project stack. They run against mocked Google and Neon providers: no cloud
 # credentials, nothing is created. Run with `tofu test` in infra/project.
+#
+# Every run is plan-only: an apply would leave mock resources that the test framework must
+# destroy afterwards, and prevent_destroy on the Neon project (the real database) forbids that.
 #
 # They pin down the rules that matter if someone edits the config later:
 # who can do what, the promotion order, approvals, and the free-tier guardrails.
 
+mock_provider "neon" {
+  mock_resource "neon_project" {
+    defaults = {
+      id = "proj-test"
+      branch = {
+        id         = "br-production", name = "production", default = true, logical_size = 0, parent_id = null,
+        parent_lsn = null, parent_timestamp = 0, project_id = "proj-test", protected = false
+      }
+      primary_compute = {
+        id                  = "ep-production", branch_id = "br-production", project_id = "proj-test", name = null, host = "ep-production.test",
+        host_pooler         = "ep-production-pooler.test", autoscaling_limit_min_cu = 0.25, autoscaling_limit_max_cu = 2,
+        compute_provisioner = "k8s-neonvm", disabled = false, enabled_libraries = [], enabled_libraries_use_defaults = false,
+        passwordless_access = false, suspend_timeout_seconds = 0, region_id = "aws-us-east-2", type = "read_write"
+      }
+    }
+  }
+}
+
 mock_provider "google" {
+  # Any service account without a specific override below gets a valid-looking identity.
+  mock_resource "google_service_account" {
+    defaults = {
+      email = "mock-account@tgd-nwang.iam.gserviceaccount.com"
+      name  = "projects/tgd-nwang/serviceAccounts/mock-account@tgd-nwang.iam.gserviceaccount.com"
+    }
+  }
   mock_data "google_project" {
     defaults = {
       number = "123456789"
@@ -22,8 +50,16 @@ override_resource {
   values = { email = "web-runtime@tgd-nwang.iam.gserviceaccount.com", name = "projects/tgd-nwang/serviceAccounts/web-runtime@tgd-nwang.iam.gserviceaccount.com" }
 }
 override_resource {
-  target = google_service_account.api_runtime
-  values = { email = "api-runtime@tgd-nwang.iam.gserviceaccount.com", name = "projects/tgd-nwang/serviceAccounts/api-runtime@tgd-nwang.iam.gserviceaccount.com" }
+  target = google_service_account.api_runtime["dev"]
+  values = { email = "api-runtime-dev@tgd-nwang.iam.gserviceaccount.com", name = "projects/tgd-nwang/serviceAccounts/api-runtime-dev@tgd-nwang.iam.gserviceaccount.com" }
+}
+override_resource {
+  target = google_service_account.api_runtime["beta"]
+  values = { email = "api-runtime-beta@tgd-nwang.iam.gserviceaccount.com", name = "projects/tgd-nwang/serviceAccounts/api-runtime-beta@tgd-nwang.iam.gserviceaccount.com" }
+}
+override_resource {
+  target = google_service_account.api_runtime["prod"]
+  values = { email = "api-runtime-prod@tgd-nwang.iam.gserviceaccount.com", name = "projects/tgd-nwang/serviceAccounts/api-runtime-prod@tgd-nwang.iam.gserviceaccount.com" }
 }
 override_resource {
   target = google_service_account.deploy_runner
@@ -35,7 +71,7 @@ override_resource {
 }
 
 run "promotion_order_and_gates" {
-  command = apply
+  command = plan
 
   assert {
     condition     = [for s in google_clouddeploy_delivery_pipeline.app["web"].serial_pipeline[0].stages : s.target_id] == ["dev", "beta", "prod"]
@@ -60,7 +96,7 @@ run "promotion_order_and_gates" {
 }
 
 run "api_has_its_own_pipeline_with_the_same_gates" {
-  command = apply
+  command = plan
 
   assert {
     condition     = [for s in google_clouddeploy_delivery_pipeline.app["api"].serial_pipeline[0].stages : s.target_id] == ["api-dev", "api-beta", "api-prod"]
@@ -81,7 +117,7 @@ run "api_has_its_own_pipeline_with_the_same_gates" {
 }
 
 run "website_forwards_api_calls_to_the_same_stage" {
-  command = apply
+  command = plan
 
   assert {
     condition = alltrue([
@@ -96,8 +132,41 @@ run "website_forwards_api_calls_to_the_same_stage" {
   }
 }
 
+run "database_is_isolated_per_stage" {
+  command = plan
+
+  assert {
+    condition     = [for k in ["dev", "beta", "prod"] : neon_role.app[k].name] == ["tgd_dev", "tgd_beta", "tgd_prod"]
+    error_message = "Each stage has its own database role."
+  }
+  assert {
+    condition     = neon_role.app["prod"].branch_id == "br-production" && neon_role.app["dev"].branch_id == neon_branch.stage["dev"].id && neon_role.app["beta"].branch_id == neon_branch.stage["beta"].id
+    error_message = "prod uses Neon's default branch; dev and beta use their own branches."
+  }
+  assert {
+    condition     = alltrue([for k, b in neon_branch.stage : b.parent_id == "br-production"]) && !contains(keys(neon_branch.stage), "prod")
+    error_message = "dev and beta branch from the default branch; prod is the default branch itself."
+  }
+  assert {
+    condition = alltrue([
+      for stage in ["dev", "beta", "prod"] :
+      google_secret_manager_secret_iam_member.api_reads_db_url[stage].member == "serviceAccount:${google_service_account.api_runtime[stage].email}" &&
+      google_secret_manager_secret_iam_member.api_reads_db_url[stage].secret_id == google_secret_manager_secret.db_url[stage].id
+    ])
+    error_message = "Each stage's API account can read only its own stage's database secret."
+  }
+  assert {
+    condition     = length(distinct([for sa in google_service_account.api_runtime : sa.account_id])) == 3
+    error_message = "Each stage's API runs as its own account."
+  }
+  assert {
+    condition     = neon_project.tgd.region_id == "aws-us-east-2" && neon_project.tgd.pg_version == 18
+    error_message = "Neon: Ohio (closest to us-central1) and Postgres 18, matching compose.yaml."
+  }
+}
+
 run "stages_sort_by_order_not_name" {
-  command = apply
+  command = plan
   variables {
     stages = {
       zeta  = { order = 1, description = "first", require_approval = false, verify = false }
@@ -111,7 +180,7 @@ run "stages_sort_by_order_not_name" {
 }
 
 run "least_privilege" {
-  command = apply
+  command = plan
 
   assert {
     condition     = alltrue([for b in google_project_iam_member.robots : !strcontains(b.member, "web-runtime") && !strcontains(b.member, "api-runtime")])
@@ -143,18 +212,18 @@ run "least_privilege" {
   assert {
     condition = alltrue([
       for k, t in google_clouddeploy_target.stage :
-      t.deploy_parameters.runtimeServiceAccount == (startswith(k, "api/") ? "api-runtime@tgd-nwang.iam.gserviceaccount.com" : "web-runtime@tgd-nwang.iam.gserviceaccount.com")
+      t.deploy_parameters.runtimeServiceAccount == (startswith(k, "api/") ? google_service_account.api_runtime[split("/", k)[1]].email : "web-runtime@tgd-nwang.iam.gserviceaccount.com")
     ])
-    error_message = "The website runs as web-runtime and the API as api-runtime, in every stage."
+    error_message = "The website runs as web-runtime; each stage's API runs as that stage's own api-runtime-<stage>."
   }
   assert {
-    condition     = toset([for b in google_service_account_iam_member.deploy_runner_uses_runtime : b.service_account_id]) == toset([google_service_account.web_runtime.name, google_service_account.api_runtime.name])
-    error_message = "deploy-runner may act as the two runtime accounts only (scoped, not project-wide)."
+    condition     = toset([for b in google_service_account_iam_member.deploy_runner_uses_runtime : b.service_account_id]) == toset(concat([google_service_account.web_runtime.name], [for sa in google_service_account.api_runtime : sa.name]))
+    error_message = "deploy-runner may act as the runtime accounts only (scoped, not project-wide)."
   }
 }
 
 run "github_access_is_pinned_to_the_deploy_workflow_on_main" {
-  command = apply
+  command = plan
 
   assert {
     condition     = google_iam_workload_identity_pool_provider.github.attribute_condition == "assertion.repository_id=='1123870865' && assertion.repository_owner_id=='105654966'"
@@ -167,7 +236,7 @@ run "github_access_is_pinned_to_the_deploy_workflow_on_main" {
 }
 
 run "cost_guardrails" {
-  command = apply
+  command = plan
 
   assert {
     condition     = one([for p in google_artifact_registry_repository.images.cleanup_policies : p.most_recent_versions[0].keep_count if p.action == "KEEP"]) == 10
