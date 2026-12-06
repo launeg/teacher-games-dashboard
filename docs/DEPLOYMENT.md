@@ -28,21 +28,16 @@ Cost: everything scales to zero and stays within free tiers at prototype traffic
 
 ## One-time setup
 
-Run these from the repo root. Use a **personal** Google account, not a work account.
+Everything in GCP (APIs, service accounts and permissions, image registry, keyless GitHub login, the Cloud Deploy pipeline, the budget) is defined as code in `infra/` with OpenTofu. See [`infra/README.md`](../infra/README.md) for how to plan and apply changes. Only the project itself and the billing link are created by hand.
 
-A brand-new project can return `PERMISSION_DENIED` for a few minutes even though you are Owner. Wait a minute and re-run the failed command.
+Use a **personal** Google account, not a work account. A brand-new project can return `PERMISSION_DENIED` for a few minutes even though you are Owner; wait a minute and re-run.
 
-### 1. Variables
+### 1. Project and billing
 
 ```bash
 export PROJECT_ID=tgd-<something-unique>   # globally unique, lowercase
 export REGION=us-central1
-export GITHUB_REPO=launeg/teacher-games-dashboard
-```
 
-### 2. Project, billing, budget
-
-```bash
 # Separate gcloud "configuration" so a work account stays untouched.
 # Switch back later with: gcloud config configurations activate default
 gcloud config configurations create tgd
@@ -51,123 +46,24 @@ gcloud projects create $PROJECT_ID
 gcloud config set project $PROJECT_ID
 
 gcloud billing accounts list                      # copy the ACCOUNT_ID
-export BILLING_ACCOUNT=<ACCOUNT_ID>
-gcloud billing projects link $PROJECT_ID --billing-account=$BILLING_ACCOUNT
-
-# Email alerts at $1, $5, $10 of actual spend
-gcloud services enable billingbudgets.googleapis.com
-gcloud billing budgets create --billing-project=$PROJECT_ID --billing-account=$BILLING_ACCOUNT \
-  --display-name="tgd" --budget-amount=10USD \
-  --filter-projects=projects/$PROJECT_ID \
-  --threshold-rule=percent=0.1 --threshold-rule=percent=0.5 --threshold-rule=percent=1.0
+gcloud billing projects link $PROJECT_ID --billing-account=<ACCOUNT_ID>
 ```
 
-### 3. APIs, image registry
+For a project other than `tgd-nwang`, change the project ID in `infra/project/terraform.tfvars` and the state bucket name in both `backend "gcs"` blocks.
 
-```bash
-gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
-  clouddeploy.googleapis.com cloudbuild.googleapis.com \
-  iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com
+### 2. Everything else: OpenTofu
 
-gcloud artifacts repositories create tgd --repository-format=docker --location=$REGION
+Follow [`infra/README.md`](../infra/README.md): bootstrap the state bucket once, then `tofu apply` in `infra/project`. On a brand-new project, an apply can fail right after it enables an API; run it again.
 
-# Keep only the 10 newest images so storage stays under the free 0.5 GB
-cat > /tmp/cleanup.json <<'EOF'
-[
-  {"name": "keep-recent", "action": {"type": "Keep"}, "mostRecentVersions": {"keepCount": 10}},
-  {"name": "delete-rest", "action": {"type": "Delete"}, "condition": {"tagState": "any"}}
-]
-EOF
-gcloud artifacts repositories set-cleanup-policies tgd --location=$REGION --policy=/tmp/cleanup.json --no-dry-run
-```
+### 3. Tell GitHub where to deploy
 
-### 4. Service accounts
+`tofu output github_variables` (in `infra/project`) prints the four values. They are not secrets, so they are repository **variables**: repo → Settings → Secrets and variables → Actions → **Variables** tab → New repository variable, once each for `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_DEPLOYER_SA`, `GCP_WIF_PROVIDER`.
 
-Three robot identities. `web-runtime` is what the website itself runs as. `deploy-runner` is what Cloud Deploy runs as. `github-deployer` is what GitHub Actions runs as.
-
-```bash
-gcloud iam service-accounts create web-runtime
-gcloud iam service-accounts create deploy-runner
-gcloud iam service-accounts create github-deployer
-export RUNTIME=web-runtime@$PROJECT_ID.iam.gserviceaccount.com
-export RUNNER=deploy-runner@$PROJECT_ID.iam.gserviceaccount.com
-export DEPLOYER=github-deployer@$PROJECT_ID.iam.gserviceaccount.com
-
-# web-runtime gets NO roles: a static site needs none. (Without it, Cloud Run would use the
-# default compute account, which has Editor on the whole project.)
-
-# run.admin (not run.developer): making a service public needs run.services.setIamPolicy
-for role in roles/clouddeploy.jobRunner roles/run.admin; do
-  gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$RUNNER --role=$role --condition=None
-done
-# deploy-runner may deploy services that run as web-runtime, and only that account
-gcloud iam service-accounts add-iam-policy-binding $RUNTIME \
-  --member=serviceAccount:$RUNNER --role=roles/iam.serviceAccountUser
-# deploy-runner must be able to read the image it deploys
-gcloud artifacts repositories add-iam-policy-binding tgd --location=$REGION \
-  --member=serviceAccount:$RUNNER --role=roles/artifactregistry.reader
-
-for role in roles/artifactregistry.writer roles/clouddeploy.releaser roles/storage.admin; do
-  gcloud projects add-iam-policy-binding $PROJECT_ID --member=serviceAccount:$DEPLOYER --role=$role --condition=None
-done
-# GitHub's identity may hand work to deploy-runner
-gcloud iam service-accounts add-iam-policy-binding $RUNNER \
-  --member=serviceAccount:$DEPLOYER --role=roles/iam.serviceAccountUser
-```
-
-### 5. Let GitHub log in to GCP without a stored key (Workload Identity Federation)
-
-```bash
-gcloud iam workload-identity-pools create github --location=global
-gcloud iam workload-identity-pools providers create-oidc github \
-  --location=global --workload-identity-pool=github \
-  --issuer-uri=https://token.actions.githubusercontent.com \
-  --attribute-mapping=google.subject=assertion.sub,attribute.repository=assertion.repository \
-  --attribute-condition="assertion.repository=='$GITHUB_REPO'"
-
-export PROJECT_NUMBER=$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)')
-gcloud iam service-accounts add-iam-policy-binding $DEPLOYER \
-  --role=roles/iam.workloadIdentityUser \
-  --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/$GITHUB_REPO"
-```
-
-Only workflows in this exact repo can use it.
-
-### 6. Create the pipeline
-
-```bash
-sed "s/PROJECT_ID/$PROJECT_ID/g; s/REGION/$REGION/g" deploy/clouddeploy.yaml > /tmp/clouddeploy.yaml
-gcloud deploy apply --file=/tmp/clouddeploy.yaml --region=$REGION
-```
-
-Re-run these two lines whenever `deploy/clouddeploy.yaml` changes.
-
-The default compute service account has Editor on the whole project and nothing should run as it. After the first rollout, remove that role:
-
-```bash
-export PROJECT_NUMBER=$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)')
-gcloud projects remove-iam-policy-binding $PROJECT_ID \
-  --member=serviceAccount:$PROJECT_NUMBER-compute@developer.gserviceaccount.com --role=roles/editor --condition=None
-```
-
-### 7. Tell GitHub where to deploy
-
-These are not secrets, so they are repository **variables**. In the browser: repo → Settings → Secrets and variables → Actions → **Variables** tab → New repository variable, once per row below. Or with the `gh` CLI:
-
-```bash
-gh auth login
-gh variable set GCP_PROJECT_ID   --repo $GITHUB_REPO --body "$PROJECT_ID"
-gh variable set GCP_REGION       --repo $GITHUB_REPO --body "$REGION"
-gh variable set GCP_DEPLOYER_SA  --repo $GITHUB_REPO --body "$DEPLOYER"
-gh variable set GCP_WIF_PROVIDER --repo $GITHUB_REPO \
-  --body "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/github"
-```
-
-### 8. Protect `main` (after the first PR has run CI once)
+### 4. Protect `main` (after the first PR has run CI once)
 
 GitHub → Settings → Rules → Rulesets → New branch ruleset, target `main`:
 
-- Require a pull request before merging (1 approval)
+- Require a pull request before merging
 - Require status checks to pass: `ci-ok`
 - Block force pushes
 - Allow squash merge only (Settings → General → Pull Requests)
@@ -225,9 +121,8 @@ gcloud deploy rollouts retry-job <ROLLOUT> --release=<REL> --delivery-pipeline=$
   --phase-id=stable --job-id=deploy          # or --job-id=verify for a failed smoke test
 gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="tgd-web-prod"' --limit=50
 
-# --- Pipeline definition changes (after editing deploy/clouddeploy.yaml) ---
-sed "s/PROJECT_ID/$(gcloud config get-value project)/g; s/REGION/$REGION/g" deploy/clouddeploy.yaml > /tmp/clouddeploy.yaml
-gcloud deploy apply --file=/tmp/clouddeploy.yaml --region=$REGION
+# --- Infrastructure changes (pipeline, permissions, registry, budget) ---
+# Edit infra/project/*.tf, then see infra/README.md: tofu plan, review, tofu apply.
 
 # --- Git flow (no gh CLI needed) ---
 git checkout main && git pull

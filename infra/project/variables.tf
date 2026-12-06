@@ -1,0 +1,38 @@
+variable "project_id" {
+  description = "GCP project that hosts every stage (dev, beta, prod) for now."
+  type        = string
+}
+
+variable "region" {
+  type = string
+}
+
+variable "github_repo" {
+  description = "owner/name. Only workflows in this repo may deploy (Workload Identity Federation)."
+  type        = string
+}
+
+variable "billing_account" {
+  description = "Billing account ID. Not committed: set TF_VAR_billing_account (see infra/README.md)."
+  type        = string
+}
+
+variable "owners" {
+  description = "People with full control of the project (roles/owner)."
+  type        = list(string)
+}
+
+variable "admins" {
+  description = "People with the Admin role (roles/admin): almost everything except some owner-only actions."
+  type        = list(string)
+}
+
+variable "stages" {
+  description = "Deployment stages, in promotion order."
+  type = map(object({
+    order            = number
+    description      = string
+    require_approval = bool
+    verify           = bool
+  }))
+}
