@@ -111,6 +111,15 @@ describe.runIf(available)('database', () => {
     }
   })
 
+  it('retries the first connection, then gives up with the real error', async () => {
+    const lines: Record<string, unknown>[] = []
+    const log = createLogger({ level: 'warn', write: (l) => lines.push(JSON.parse(l)) })
+    await expect(
+      runMigrations('postgres://tgd:tgd@127.0.0.1:1/none', MIGRATIONS_DIR, log, { attempts: 3, retryDelayMs: 1 }),
+    ).rejects.toThrow(/ECONNREFUSED/)
+    expect(lines.filter((l) => l.message === 'database not reachable yet; retrying')).toHaveLength(2)
+  })
+
   it('ping rejects when the database is unreachable', async () => {
     const c = createDatabase('postgres://tgd:tgd@127.0.0.1:1/none')
     try {

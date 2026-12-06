@@ -23,9 +23,18 @@ export function directUrl(url: string): string {
  * that go second find nothing left to do. If a migration fails, startup fails, and Cloud
  * Run keeps serving the previous revision.
  */
-export async function runMigrations(url: string, folder: string, log: Logger): Promise<void> {
-  const client = new pg.Client({ connectionString: withVerifiedTls(directUrl(url)), connectionTimeoutMillis: 10_000 })
-  await client.connect()
+export async function runMigrations(
+  url: string,
+  folder: string,
+  log: Logger,
+  { attempts = 5, retryDelayMs = 2_000 } = {},
+): Promise<void> {
+  const client = await connectWithRetry(
+    () => new pg.Client({ connectionString: withVerifiedTls(directUrl(url)), connectionTimeoutMillis: 10_000 }),
+    attempts,
+    retryDelayMs,
+    log,
+  )
   try {
     const started = performance.now()
     await client.query('select pg_advisory_lock($1)', [MIGRATION_LOCK_ID])
@@ -37,5 +46,29 @@ export async function runMigrations(url: string, folder: string, log: Logger): P
     log.info('migrations applied', { durationMs: Math.round(performance.now() - started) })
   } finally {
     await client.end()
+  }
+}
+
+/**
+ * The database may not be accepting connections yet when the API starts: a container still
+ * initializing, or a brief network blip. Retry the first connection a few times before giving up.
+ */
+async function connectWithRetry(
+  makeClient: () => pg.Client,
+  attempts: number,
+  delayMs: number,
+  log: Logger,
+): Promise<pg.Client> {
+  for (let attempt = 1; ; attempt++) {
+    const client = makeClient()
+    try {
+      await client.connect()
+      return client
+    } catch (err) {
+      await client.end().catch(() => {})
+      if (attempt >= attempts) throw err
+      log.warn('database not reachable yet; retrying', { attempt, err })
+      await new Promise((resolve) => setTimeout(resolve, delayMs))
+    }
   }
 }
