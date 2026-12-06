@@ -87,6 +87,7 @@ Postgres: [Neon](https://neon.com) when deployed (one branch per stage, see `inf
 **Rules for migrations:**
 
 - **Backward compatible.** While a deploy rolls out, the previous API version runs against the new schema. Add columns and tables freely. To rename or drop, split it across releases: add the new column and write to both, switch reads, then drop the old one in a later release (expand, then contract).
+- **Fast.** They run during startup, which Cloud Run allows about 30 seconds. Slow data changes (backfills over big tables) need a separate one-off job.
 - **Never edit a merged migration.** Write a new one. Every stage has already recorded the old one as applied.
 - **No student personal data.** Students are IDs and teacher-chosen nicknames.
 

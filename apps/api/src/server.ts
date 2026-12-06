@@ -15,7 +15,13 @@ const logger = createLogger({
 // Bring the schema up to date before taking traffic. If this throws, the process exits,
 // the startup probe fails, and Cloud Run keeps serving the previous revision.
 // apps/api/drizzle: one level up from src/server.ts locally and from dist/server.js in the image.
-await runMigrations(config.databaseUrl, fileURLToPath(new URL('../drizzle', import.meta.url)), logger)
+try {
+  await runMigrations(config.databaseUrl, fileURLToPath(new URL('../drizzle', import.meta.url)), logger)
+} catch (err) {
+  // One structured line (with the stack) that Cloud Logging and Error Reporting pick up.
+  logger.error('migrations failed; not starting', { err })
+  process.exit(1)
+}
 const database = createDatabase(config.databaseUrl)
 const app = createApp({ config, logger, database })
 
