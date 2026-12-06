@@ -1,0 +1,43 @@
+# Skaffold tells Cloud Deploy which manifest to deploy for each stage (API).
+# The image is built by GitHub Actions, not here ("build once, deploy everywhere").
+apiVersion: skaffold/v4beta7
+kind: Config
+metadata:
+  name: tgd-api
+manifests:
+  rawYaml:
+    - run/service-dev.yaml
+deploy:
+  cloudrun: {}
+profiles:
+  - name: dev
+    manifests:
+      rawYaml:
+        - run/service-dev.yaml
+  - name: beta
+    manifests:
+      rawYaml:
+        - run/service-beta.yaml
+    # Smoke test after every beta deploy. A failure blocks promotion to prod.
+    verify:
+      - name: smoke-test
+        container:
+          name: smoke-test
+          image: curlimages/curl:8.11.1
+          command: ["/bin/sh"]
+          args:
+            - -c
+            - |
+              set -e
+              [ -n "$CLOUD_RUN_SERVICE_URLS" ] || { echo "CLOUD_RUN_SERVICE_URLS is empty"; exit 1; }
+              for url in $(echo "$CLOUD_RUN_SERVICE_URLS" | tr ',' ' '); do
+                echo "Checking $url"
+                curl -fsS "$url/api/health" | grep -q '"status":"ok"'
+                # Errors come back as Problem Details, not an HTML page.
+                curl -sS -o /dev/null -w '%{content_type}' "$url/api/does-not-exist" | grep -q 'application/problem+json'
+              done
+              echo "Smoke test passed"
+  - name: prod
+    manifests:
+      rawYaml:
+        - run/service-prod.yaml

@@ -17,7 +17,7 @@ Teacher Games Dashboard is a full-stack learning-activity authoring and delivery
 - Prefer TypeScript for new or touched application code.
 - Keep the backend API and database schema explicit. Use migrations for persisted schema changes (see "Database migrations").
 - Add tests for scoring, validation, and authorization-sensitive paths. Create e2e tests with npm and playwright.
-- Coverage: CI fails if coverage drops below the floor set in the web app's `vite.config.ts` (`test.coverage.thresholds`). The floor only goes up: raise it when you add tests, never lower it to make CI pass. Aim for 90%+ on new and changed code. Pure logic in `src/lib/` must be 100% covered.
+- Coverage: CI fails if coverage drops below the floor set in each app's Vitest config (`apps/web/vite.config.ts`, `apps/api/vitest.config.ts`: `test.coverage.thresholds`). The floor only goes up: raise it when you add tests, never lower it to make CI pass. Aim for 90%+ on new and changed code. Pure logic in `src/lib/` must be 100% covered.
 - Keep pull requests small and explain the user impact, data impact, and tests run. Split features into small PR-able tasks that are self-contained and tested.
 - Every PR description lists the issue's acceptance criteria with evidence for each one (test name, command output, screenshot, or CI run link). Use `.github/pull_request_template.md`.
 - Update the relevant documentation when a feature or architecture decision changes.
@@ -42,6 +42,15 @@ The same image moves dev → beta → prod, and any stage can be rolled back to 
 - Never rename or drop a column or table in the same release as the code that stops using it.
 - Migrations are forward-only and run before the new code serves traffic. Don't edit a migration that has already run in any stage; add a new one.
 - The PR's "Data" impact line says which step (expand, migrate, contract) the PR is.
+
+## API changes
+
+The website and the API deploy, promote, and roll back separately, so at any moment a stage may run a newer API with an older website, or the reverse (including after a rollback). There is no required deploy order; both sides must tolerate the other being a version ahead or behind. This follows Google's API compatibility rules ([AIP-180](https://google.aip.dev/180), [AIP-181](https://google.aip.dev/181)) and DORA's "deploy independently" guidance.
+
+- **A newer API never breaks the deployed website.** Add, don't break: new endpoints and new optional fields are fine. Don't remove or rename fields, make an optional input required, or change what an error `code` means.
+- **A newer website survives an older API.** Ignore unknown response fields. If a new endpoint isn't there yet (404 `not_found`), hide or disable that feature instead of breaking the page. Ship larger features behind a flag and turn it on once both sides are deployed.
+- **Replacing something** uses expand/contract: add the new version, move the website to it, remove the old one in a later PR once no deployed website uses it.
+- Errors are Problem Details (`application/problem+json`) with a stable `code`. See `apps/api/README.md`.
 
 ## Required change workflow
 

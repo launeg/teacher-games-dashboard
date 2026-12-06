@@ -1,0 +1,41 @@
+# Cloud Run service for the API, prod stage. Cloud Deploy swaps "app" for the released image.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: tgd-api-prod
+  annotations:
+    # Reachable without a Google login: the website's nginx calls it, and the API does its own
+    # authentication (teacher sign-in, student sessions) per request.
+    run.googleapis.com/invoker-iam-disabled: "true"
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"   # scale to zero when idle = free
+        autoscaling.knative.dev/maxScale: "2"   # hard cap so a traffic spike can't run up a bill
+    spec:
+      # Dedicated service account, no project roles yet. It gets exactly what the API needs
+      # (for example reading its database secret) as features arrive.
+      serviceAccountName: api-runtime # from-param: ${runtimeServiceAccount}
+      containers:
+        - image: app
+          ports:
+            - containerPort: 8080
+          env:
+            - name: STAGE
+              value: prod
+            - name: LOG_LEVEL
+              value: info
+            - name: GOOGLE_CLOUD_PROJECT # links log lines to Cloud Trace
+              value: local # from-param: ${projectId}
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          # Only send traffic once the API answers.
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 15

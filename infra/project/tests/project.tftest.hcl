@@ -22,6 +22,10 @@ override_resource {
   values = { email = "web-runtime@tgd-nwang.iam.gserviceaccount.com", name = "projects/tgd-nwang/serviceAccounts/web-runtime@tgd-nwang.iam.gserviceaccount.com" }
 }
 override_resource {
+  target = google_service_account.api_runtime
+  values = { email = "api-runtime@tgd-nwang.iam.gserviceaccount.com", name = "projects/tgd-nwang/serviceAccounts/api-runtime@tgd-nwang.iam.gserviceaccount.com" }
+}
+override_resource {
   target = google_service_account.deploy_runner
   values = { email = "deploy-runner@tgd-nwang.iam.gserviceaccount.com", name = "projects/tgd-nwang/serviceAccounts/deploy-runner@tgd-nwang.iam.gserviceaccount.com" }
 }
@@ -34,24 +38,61 @@ run "promotion_order_and_gates" {
   command = apply
 
   assert {
-    condition     = [for s in google_clouddeploy_delivery_pipeline.web.serial_pipeline[0].stages : s.target_id] == ["dev", "beta", "prod"]
+    condition     = [for s in google_clouddeploy_delivery_pipeline.app["web"].serial_pipeline[0].stages : s.target_id] == ["dev", "beta", "prod"]
     error_message = "Stages must promote dev -> beta -> prod."
   }
   assert {
-    condition     = google_clouddeploy_target.stage["prod"].require_approval == true
+    condition     = google_clouddeploy_target.stage["web/prod"].require_approval == true
     error_message = "Prod must require a manual approval."
   }
   assert {
-    condition     = !google_clouddeploy_target.stage["dev"].require_approval && !google_clouddeploy_target.stage["beta"].require_approval
+    condition     = !google_clouddeploy_target.stage["web/dev"].require_approval && !google_clouddeploy_target.stage["web/beta"].require_approval
     error_message = "Only prod should require approval."
   }
   assert {
-    condition     = contains(google_clouddeploy_target.stage["beta"].execution_configs[0].usages, "VERIFY") && length(google_clouddeploy_delivery_pipeline.web.serial_pipeline[0].stages[1].strategy) == 1
+    condition     = contains(google_clouddeploy_target.stage["web/beta"].execution_configs[0].usages, "VERIFY") && length(google_clouddeploy_delivery_pipeline.app["web"].serial_pipeline[0].stages[1].strategy) == 1
     error_message = "Beta must run its verify (smoke test) step."
   }
   assert {
-    condition     = !contains(google_clouddeploy_target.stage["dev"].execution_configs[0].usages, "VERIFY") && !contains(google_clouddeploy_target.stage["prod"].execution_configs[0].usages, "VERIFY")
+    condition     = !contains(google_clouddeploy_target.stage["web/dev"].execution_configs[0].usages, "VERIFY") && !contains(google_clouddeploy_target.stage["web/prod"].execution_configs[0].usages, "VERIFY")
     error_message = "Only beta runs verify today."
+  }
+}
+
+run "api_has_its_own_pipeline_with_the_same_gates" {
+  command = apply
+
+  assert {
+    condition     = [for s in google_clouddeploy_delivery_pipeline.app["api"].serial_pipeline[0].stages : s.target_id] == ["api-dev", "api-beta", "api-prod"]
+    error_message = "The API promotes api-dev -> api-beta -> api-prod."
+  }
+  assert {
+    condition     = google_clouddeploy_target.stage["api/prod"].require_approval && !google_clouddeploy_target.stage["api/dev"].require_approval
+    error_message = "API prod needs approval, like the web app's."
+  }
+  assert {
+    condition     = contains(google_clouddeploy_target.stage["api/beta"].execution_configs[0].usages, "VERIFY")
+    error_message = "API beta runs its smoke test."
+  }
+  assert {
+    condition     = [for s in google_clouddeploy_delivery_pipeline.app["web"].serial_pipeline[0].stages : s.target_id] == ["dev", "beta", "prod"]
+    error_message = "The web app's targets keep their original names (their release history lives there)."
+  }
+}
+
+run "website_forwards_api_calls_to_the_same_stage" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      for stage in ["dev", "beta", "prod"] :
+      google_clouddeploy_target.stage["web/${stage}"].deploy_parameters.apiOrigin == "https://tgd-api-${stage}-123456789.us-central1.run.app"
+    ])
+    error_message = "Each stage's website must call that same stage's API (never dev -> prod or prod -> dev)."
+  }
+  assert {
+    condition     = alltrue([for k, t in google_clouddeploy_target.stage : t.deploy_parameters.projectId == "tgd-nwang" if startswith(k, "api/")])
+    error_message = "API targets pass the project ID (used to link logs to traces)."
   }
 }
 
@@ -64,7 +105,7 @@ run "stages_sort_by_order_not_name" {
     }
   }
   assert {
-    condition     = [for s in google_clouddeploy_delivery_pipeline.web.serial_pipeline[0].stages : s.target_id] == ["zeta", "alpha"]
+    condition     = [for s in google_clouddeploy_delivery_pipeline.app["web"].serial_pipeline[0].stages : s.target_id] == ["zeta", "alpha"]
     error_message = "Pipeline order must follow each stage's `order`, not alphabetical names."
   }
 }
@@ -73,8 +114,8 @@ run "least_privilege" {
   command = apply
 
   assert {
-    condition     = alltrue([for b in google_project_iam_member.robots : !strcontains(b.member, "web-runtime")])
-    error_message = "web-runtime (what the website runs as) must have no project roles."
+    condition     = alltrue([for b in google_project_iam_member.robots : !strcontains(b.member, "web-runtime") && !strcontains(b.member, "api-runtime")])
+    error_message = "web-runtime and api-runtime (what the apps run as) must have no project roles."
   }
   assert {
     condition     = alltrue([for b in google_project_iam_member.robots : !contains(["roles/owner", "roles/editor", "roles/admin", "roles/iam.serviceAccountUser"], b.role)])
@@ -100,12 +141,15 @@ run "least_privilege" {
     error_message = "Every stage must deploy as deploy-runner."
   }
   assert {
-    condition     = alltrue([for t in google_clouddeploy_target.stage : t.deploy_parameters.runtimeServiceAccount == "web-runtime@tgd-nwang.iam.gserviceaccount.com"])
-    error_message = "Every stage's services must run as web-runtime."
+    condition = alltrue([
+      for k, t in google_clouddeploy_target.stage :
+      t.deploy_parameters.runtimeServiceAccount == (startswith(k, "api/") ? "api-runtime@tgd-nwang.iam.gserviceaccount.com" : "web-runtime@tgd-nwang.iam.gserviceaccount.com")
+    ])
+    error_message = "The website runs as web-runtime and the API as api-runtime, in every stage."
   }
   assert {
-    condition     = google_service_account_iam_member.deploy_runner_uses_web_runtime.service_account_id == google_service_account.web_runtime.name
-    error_message = "deploy-runner may act as web-runtime only (scoped, not project-wide)."
+    condition     = toset([for b in google_service_account_iam_member.deploy_runner_uses_runtime : b.service_account_id]) == toset([google_service_account.web_runtime.name, google_service_account.api_runtime.name])
+    error_message = "deploy-runner may act as the two runtime accounts only (scoped, not project-wide)."
   }
 }
 

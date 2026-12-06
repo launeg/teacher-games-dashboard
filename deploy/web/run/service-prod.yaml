@@ -20,6 +20,10 @@ spec:
         - image: app
           ports:
             - containerPort: 8080
+          env:
+            # Where nginx forwards /api/*: this stage's API service (computed in infra/project/deploy.tf).
+            - name: API_ORIGIN
+              value: http://localhost:8081 # from-param: ${apiOrigin}
           resources:
             limits:
               cpu: "1"

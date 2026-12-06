@@ -61,8 +61,9 @@ jobs:
       - run: npm ci
       - run: npm run build
 
-  # Builds the production image, runs it, and drives it with Playwright (desktop + phone).
-  # Tests the real nginx config too, e.g. deep links like /teacher/games.
+  # Builds both production images, runs them together the way Cloud Run does (the website's
+  # nginx forwards /api/* to the API), and drives them with Playwright (desktop + phone).
+  # Tests the real nginx config too, e.g. deep links like /teacher/games and the /api proxy.
   e2e:
     runs-on: ubuntu-latest
     steps:
@@ -72,8 +73,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: docker build -f apps/api/Dockerfile --build-arg APP_VERSION=${{ github.sha }} -t tgd-api:ci .
       - run: docker build -f apps/web/Dockerfile -t tgd-web:ci .
-      - run: docker run -d --rm -p 8080:8080 tgd-web:ci
+      - name: Start the API, then the website pointing at it
+        run: |
+          docker network create tgd
+          docker run -d --rm --name api --network tgd -e STAGE=test tgd-api:ci
+          docker run -d --rm --name web --network tgd -p 8080:8080 -e API_ORIGIN=http://api:8080 tgd-web:ci
+          # Fail here, with logs, if either container didn't come up.
+          for i in $(seq 1 30); do curl -fsS http://localhost:8080/api/health && exit 0; sleep 1; done
+          docker logs api; docker logs web; exit 1
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
         env:
@@ -128,7 +137,7 @@ jobs:
       contents: read
       id-token: write # lets GitHub prove its identity to GCP (no stored keys)
     env:
-      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/tgd/web:${{ github.sha }}
+      REGISTRY: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/tgd
     steps:
       - uses: actions/checkout@v4
 
@@ -139,18 +148,24 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
 
-      - name: Build and push image (built once, promoted unchanged to every stage)
+      - name: Build and push images (built once, promoted unchanged to every stage)
         run: |
           gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
-          docker build -f apps/web/Dockerfile -t "$IMAGE" .
-          docker push "$IMAGE"
+          docker build -f apps/api/Dockerfile --build-arg APP_VERSION=${{ github.sha }} -t "$REGISTRY/api:${{ github.sha }}" .
+          docker build -f apps/web/Dockerfile -t "$REGISTRY/web:${{ github.sha }}" .
+          docker push "$REGISTRY/api:${{ github.sha }}"
+          docker push "$REGISTRY/web:${{ github.sha }}"
 
-      - name: Create Cloud Deploy release (auto-deploys to dev)
+      # One release per app (Cloud Deploy allows one Cloud Run service per target). Both land
+      # in dev automatically. Either order works (see "API changes" in AGENTS.md).
+      - name: Create Cloud Deploy releases (auto-deploy to dev)
         run: |
-          gcloud deploy releases create "rel-${GITHUB_SHA::7}-${{ github.run_attempt }}" \
-            --project=${{ vars.GCP_PROJECT_ID }} \
-            --region=${{ vars.GCP_REGION }} \
-            --delivery-pipeline=tgd-web \
-            --source=deploy \
-            --gcs-source-staging-dir="gs://${{ vars.GCP_PROJECT_ID }}-release-source/source" \
-            --images=app="$IMAGE"
+          for app in api web; do
+            gcloud deploy releases create "rel-${GITHUB_SHA::7}-${{ github.run_attempt }}" \
+              --project=${{ vars.GCP_PROJECT_ID }} \
+              --region=${{ vars.GCP_REGION }} \
+              --delivery-pipeline=tgd-$app \
+              --source=deploy/$app \
+              --gcs-source-staging-dir="gs://${{ vars.GCP_PROJECT_ID }}-release-source/source" \
+              --images=app="$REGISTRY/$app:${{ github.sha }}"
+          done

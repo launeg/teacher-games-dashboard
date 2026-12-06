@@ -26,6 +26,13 @@ resource "google_service_account" "web_runtime" {
   display_name = "Cloud Run runtime for tgd-web (no roles: static site)"
 }
 
+# What the API runs as. No roles yet; it gets exactly what it needs as features arrive
+# (for example, reading its database connection secret).
+resource "google_service_account" "api_runtime" {
+  account_id   = "api-runtime"
+  display_name = "Cloud Run runtime for tgd-api"
+}
+
 # What Cloud Deploy runs as (render, deploy, verify jobs).
 resource "google_service_account" "deploy_runner" {
   account_id   = "deploy-runner"
@@ -55,11 +62,17 @@ resource "google_project_iam_member" "robots" {
   member   = "serviceAccount:${each.value.sa}"
 }
 
-# deploy-runner may deploy services that run as web-runtime, and no other account.
-resource "google_service_account_iam_member" "deploy_runner_uses_web_runtime" {
-  service_account_id = google_service_account.web_runtime.name
+# deploy-runner may deploy services that run as the app runtime accounts, and no other account.
+resource "google_service_account_iam_member" "deploy_runner_uses_runtime" {
+  for_each           = { web = google_service_account.web_runtime.name, api = google_service_account.api_runtime.name }
+  service_account_id = each.value
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${google_service_account.deploy_runner.email}"
+}
+
+moved {
+  from = google_service_account_iam_member.deploy_runner_uses_web_runtime
+  to   = google_service_account_iam_member.deploy_runner_uses_runtime["web"]
 }
 
 # GitHub's identity may hand deploy jobs to deploy-runner.

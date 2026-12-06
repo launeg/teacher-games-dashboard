@@ -38,6 +38,11 @@ export default defineConfig([
     },
   },
   {
+    // The API is a Node service.
+    files: ['apps/api/**/*.{js,mjs,ts}'],
+    languageOptions: { globals: globals.node },
+  },
+  {
     // Build tooling and end-to-end tests run in Node, not the browser.
     files: ['**/*.config.{js,ts}', '**/e2e/**'],
     languageOptions: { globals: globals.node },
