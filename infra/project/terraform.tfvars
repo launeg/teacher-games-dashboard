@@ -29,3 +29,6 @@ stages = {
     verify           = false
   }
 }
+
+# Neon (Postgres). The API key is not here: NEON_API_KEY, see infra/README.md.
+neon_org_id = "org-solitary-credit-84811008"

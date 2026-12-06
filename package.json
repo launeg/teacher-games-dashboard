@@ -10,6 +10,10 @@
   "scripts": {
     "dev": "npm run dev -w @tgd/web --",
     "dev:api": "npm run dev -w @tgd/api",
+    "db:up": "docker compose up -d db --wait",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d db --wait",
+    "stack": "docker compose --profile full up --build",
     "build": "npm run build --workspaces --if-present",
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces --if-present",

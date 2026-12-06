@@ -59,3 +59,8 @@ variable "stages" {
     error_message = "Stage names must be lowercase letters, digits and dashes."
   }
 }
+
+variable "neon_org_id" {
+  description = "Neon organization that owns the database project (not secret; shown in Neon's console)."
+  type        = string
+}

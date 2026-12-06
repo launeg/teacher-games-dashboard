@@ -14,13 +14,11 @@ locals {
       pipeline      = "tgd-web"
       description   = "Teacher Games Dashboard web app"
       target_prefix = ""
-      runtime_sa    = google_service_account.web_runtime.email
     }
     api = {
       pipeline      = "tgd-api"
       description   = "Teacher Games Dashboard API"
       target_prefix = "api-"
-      runtime_sa    = google_service_account.api_runtime.email
     }
   }
 
@@ -52,7 +50,7 @@ resource "google_clouddeploy_target" "stage" {
 
   # Values substituted into deploy/<app>/run/*.yaml at render time ("# from-param:").
   deploy_parameters = merge(
-    { runtimeServiceAccount = local.apps[each.value.app].runtime_sa },
+    { runtimeServiceAccount = each.value.app == "web" ? google_service_account.web_runtime.email : google_service_account.api_runtime[each.value.stage].email },
     each.value.app == "web" ? { apiOrigin = local.api_origin[each.value.stage] } : { projectId = var.project_id },
   )
 
