@@ -5,11 +5,6 @@
 # who can do what, the promotion order, approvals, and the free-tier guardrails.
 
 mock_provider "google" {
-  mock_resource "google_clouddeploy_delivery_pipeline" {
-    defaults = {
-      uid = "0123456789abcdef"
-    }
-  }
   mock_data "google_project" {
     defaults = {
       number = "123456789"
@@ -91,10 +86,14 @@ run "least_privilege" {
   }
   assert {
     condition = (
-      alltrue([for b in google_storage_bucket_iam_member.github_deployer_release_staging : endswith(b.bucket, "_clouddeploy")]) &&
-      toset([for b in google_storage_bucket_iam_member.github_deployer_release_staging : b.role]) == toset(["roles/storage.legacyBucketReader", "roles/storage.objectCreator"])
+      alltrue([for b in google_storage_bucket_iam_member.github_deployer_release_source : b.bucket == "tgd-nwang-release-source"]) &&
+      toset([for b in google_storage_bucket_iam_member.github_deployer_release_source : b.role]) == toset(["roles/storage.legacyBucketReader", "roles/storage.objectCreator"])
     )
-    error_message = "github-deployer may only read the release staging bucket and add objects to it."
+    error_message = "github-deployer may only read the release source bucket and add objects to it."
+  }
+  assert {
+    condition     = google_project_iam_member_remove.default_compute_not_editor.role == "roles/editor" && google_project_iam_member_remove.default_compute_not_editor.member == "serviceAccount:123456789-compute@developer.gserviceaccount.com"
+    error_message = "The default compute service account must not keep Editor."
   }
   assert {
     condition     = alltrue([for t in google_clouddeploy_target.stage : t.execution_configs[0].service_account == "deploy-runner@tgd-nwang.iam.gserviceaccount.com"])
@@ -110,17 +109,16 @@ run "least_privilege" {
   }
 }
 
-run "github_access_is_pinned_to_the_repo" {
+run "github_access_is_pinned_to_the_deploy_workflow_on_main" {
   command = apply
 
   assert {
-    condition     = endswith(google_service_account_iam_member.github_repo_is_deployer.member, "/attribute.repository_ref/launeg/teacher-games-dashboard@refs/heads/main")
-    error_message = "Only workflows on main may deploy."
+    condition     = google_iam_workload_identity_pool_provider.github.attribute_condition == "assertion.repository_id=='1123870865' && assertion.repository_owner_id=='105654966'"
+    error_message = "Only this repo (by numeric ID, not name) may log in to GCP."
   }
-
   assert {
-    condition     = google_iam_workload_identity_pool_provider.github.attribute_condition == "assertion.repository=='launeg/teacher-games-dashboard'"
-    error_message = "Only workflows from this repo may log in to GCP."
+    condition     = endswith(google_service_account_iam_member.github_repo_is_deployer.member, "/attribute.workflow_ref/launeg/teacher-games-dashboard/.github/workflows/pipeline.yml@refs/heads/main")
+    error_message = "Only pipeline.yml running on main may deploy."
   }
 }
 
@@ -140,7 +138,22 @@ run "cost_guardrails" {
     error_message = "Budget alerts must fire at $1, $5 and $10."
   }
   assert {
+    condition     = one(one(google_storage_bucket.release_source.lifecycle_rule).condition).age == 30 && google_storage_bucket.release_source.public_access_prevention == "enforced"
+    error_message = "Release uploads must expire after 30 days and never be public."
+  }
+  assert {
     condition     = alltrue([for s in google_project_service.enabled : s.disable_on_destroy == false])
     error_message = "Removing an API from the list must never switch it off."
   }
+}
+
+run "rejects_duplicate_stage_order" {
+  command = plan
+  variables {
+    stages = {
+      dev  = { order = 1, description = "a", require_approval = false, verify = false }
+      beta = { order = 1, description = "b", require_approval = false, verify = false }
+    }
+  }
+  expect_failures = [var.stages]
 }

@@ -30,5 +30,6 @@ Use **OpenTofu**, with state in a versioned, private Cloud Storage bucket.
 
 - Infrastructure changes go through PRs with a `tofu plan` as evidence. `tofu fmt`, `validate` and unit tests (mocked provider) run in CI.
 - The existing resources were imported, not recreated. After import, `tofu plan` reported no changes.
+- State lives in a separate project, `tgd-nwang-infra`, following Google's "seed project" pattern. Deploy jobs can write any bucket in the app project, so state there could be rewritten by a malicious release.
 - Cloud Run services stay managed by Cloud Deploy (from `deploy/`), not OpenTofu, so the two never fight over the same resource.
 - Applies run from a laptop with a short-lived token for now. Applying from CI with an approval step, and a read-only plan in CI against real state, are follow-ups.

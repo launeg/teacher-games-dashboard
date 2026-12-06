@@ -69,16 +69,10 @@ resource "google_service_account_iam_member" "github_deployer_uses_deploy_runner
   member             = "serviceAccount:${google_service_account.github_deployer.email}"
 }
 
-# Creating a release uploads its config to Cloud Deploy's staging bucket for this pipeline
-# (<pipeline uid>_clouddeploy). gcloud first reads the bucket to check it belongs to this
-# project, then uploads an object. So: read that bucket, create objects in it. Nothing else.
-locals {
-  release_staging_bucket = "${google_clouddeploy_delivery_pipeline.web.uid}_clouddeploy"
-}
-
-resource "google_storage_bucket_iam_member" "github_deployer_release_staging" {
-  for_each = toset(["roles/storage.legacyBucketReader", "roles/storage.objectCreator"])
-  bucket   = local.release_staging_bucket
-  role     = each.value
-  member   = "serviceAccount:${google_service_account.github_deployer.email}"
+# The default compute service account gets Editor on the whole project when a project is
+# created. Nothing runs as it (Cloud Run uses web-runtime), so make sure it has no Editor.
+resource "google_project_iam_member_remove" "default_compute_not_editor" {
+  project = var.project_id
+  role    = "roles/editor"
+  member  = "serviceAccount:${local.project_number}-compute@developer.gserviceaccount.com"
 }
