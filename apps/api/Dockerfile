@@ -15,6 +15,8 @@ RUN npm run build --workspace @tgd/api
 FROM gcr.io/distroless/nodejs22-debian12:nonroot
 WORKDIR /app
 COPY --from=build /repo/apps/api/dist ./dist
+# SQL migrations, applied by the API at startup (src/db/migrate.ts).
+COPY --from=build /repo/apps/api/drizzle ./drizzle
 ARG APP_VERSION=unknown
 ENV APP_VERSION=$APP_VERSION \
     NODE_ENV=production \

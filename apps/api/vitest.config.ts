@@ -8,7 +8,9 @@ export default defineConfig({
       provider: 'v8',
       include: ['src/**/*.ts'],
       // server.ts only wires things together and starts listening; everything it uses is tested.
-      exclude: ['src/**/*.test.ts', 'src/server.ts'],
+      // schema.ts is declarations: its foreign-key callbacks only run inside drizzle-kit. The
+      // constraints themselves are tested against real Postgres in src/db/db.test.ts.
+      exclude: ['src/**/*.test.ts', 'src/server.ts', 'src/db/schema.ts'],
       reporter: ['text', 'html'],
       thresholds: {
         // New service, so a high floor from day one. Raise it, never lower it.

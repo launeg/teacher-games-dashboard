@@ -18,7 +18,7 @@ services:
     ports:
       - "127.0.0.1:55432:5432" # reachable from this machine only
     volumes:
-      - db-data:/var/lib/postgresql/data
+      - db-data:/var/lib/postgresql # Postgres 18+ layout: data goes in a versioned subfolder
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U tgd -d tgd"]
       interval: 2s
@@ -34,6 +34,7 @@ services:
         APP_VERSION: local
     environment:
       STAGE: local
+      DATABASE_URL: postgres://tgd:tgd@db:5432/tgd
     depends_on:
       db:
         condition: service_healthy

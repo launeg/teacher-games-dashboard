@@ -3,14 +3,17 @@ import { HTTPException } from 'hono/http-exception'
 import { describe, expect, it } from 'vitest'
 import { createApp, MAX_BODY_BYTES } from './app'
 import { loadConfig } from './config'
+import type { Database } from './db/client'
 import { ApiError, type Problem } from './errors'
 import { createLogger } from './logger'
 import { createRouter } from './router'
 
-function setup(env: Record<string, string> = {}) {
+const healthyDatabase: Database = { ping: async () => {} }
+
+function setup(env: Record<string, string> = {}, database: Database = healthyDatabase) {
   const lines: Record<string, unknown>[] = []
   const logger = createLogger({ level: 'debug', write: (l) => lines.push(JSON.parse(l)) })
-  const app = createApp({ config: loadConfig({ STAGE: 'test', APP_VERSION: 'v1', ...env }), logger })
+  const app = createApp({ config: loadConfig({ STAGE: 'test', APP_VERSION: 'v1', ...env }), logger, database })
   return { app, lines }
 }
 
@@ -169,5 +172,24 @@ describe('request logging', () => {
     const trace = '0af7651916cd43dd8448eb211c80319c'
     await app.request('/api/health', { headers: { traceparent: `00-${trace}-b7ad6b7169203331-01` } })
     expect(lines[0]).toMatchObject({ 'logging.googleapis.com/trace': `projects/tgd-nwang/traces/${trace}` })
+  })
+})
+
+describe('GET /api/ready', () => {
+  it('is ok when the database answers', async () => {
+    const res = await setup().app.request('/api/ready')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ status: 'ok', database: 'ok' })
+  })
+
+  it('is a 503 problem when the database does not, logging the cause but not returning it', async () => {
+    const { app, lines } = setup({}, { ping: () => Promise.reject(new Error('password authentication failed')) })
+    const res = await app.request('/api/ready')
+    expect(res.status).toBe(503)
+    expect(res.headers.get('content-type')).toContain('application/problem+json')
+    const body = (await res.json()) as Problem
+    expect(body.code).toBe('dependency_unavailable')
+    expect(JSON.stringify(body)).not.toContain('password')
+    expect(lines.some((l) => l.message === 'database unreachable')).toBe(true)
   })
 })

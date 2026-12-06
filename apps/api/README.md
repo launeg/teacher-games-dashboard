@@ -3,6 +3,7 @@
 The backend: a Node service built with [Hono](https://hono.dev) and [Zod](https://zod.dev). Every route is under `/api`. In production the website's nginx forwards `/api/*` here, so the browser only ever talks to one origin.
 
 ```bash
+npm run db:up                         # from the repo root: local Postgres in Docker (needed by the API and its tests)
 npm run dev:api                       # from the repo root: http://localhost:8081/api/health, reloads on save
 npm test -w @tgd/api                  # tests
 npm run coverage -w @tgd/api          # tests + coverage gate (same as CI)
@@ -20,6 +21,9 @@ curl localhost:8081/api/openapi.json  # the API description, generated from the 
 | `src/errors.ts` | The error format and `ApiError` |
 | `src/logger.ts` | Structured logs for Cloud Logging |
 | `src/routes/` | Route groups. `health.ts` is the smallest example |
+| `src/db/schema.ts` | The database tables |
+| `src/db/client.ts`, `src/db/migrate.ts` | Connecting, and applying migrations at startup |
+| `drizzle/` | Generated SQL migrations. Commit them; never edit one that has been merged |
 
 ## Adding an endpoint
 
@@ -69,3 +73,25 @@ Never log personal data: no student names or aliases, emails, or request bodies.
 - **Request bodies:** up to 1 MB (`MAX_BODY_BYTES`); larger requests get `413 payload_too_large`. File uploads will get their own path later.
 - **Security headers:** set on every response.
 - **CORS:** none, on purpose. The API is only called from the website's own origin.
+
+## Database
+
+Postgres: [Neon](https://neon.com) when deployed (one branch per stage, see `infra/project/neon.tf`), Docker locally (`npm run db:up`; `npm run db:reset` wipes it). Queries use [Drizzle ORM](https://orm.drizzle.team).
+
+**Changing the schema:**
+
+1. Edit `src/db/schema.ts`.
+2. `npm run db:generate -w @tgd/api` writes the SQL to `drizzle/`. Read it.
+3. Commit both. When the API starts, it applies pending migrations before taking traffic. If one fails, the new version doesn't start, and Cloud Run keeps serving the old one.
+
+**Rules for migrations:**
+
+- **Backward compatible.** While a deploy rolls out, the previous API version runs against the new schema. Add columns and tables freely. To rename or drop, split it across releases: add the new column and write to both, switch reads, then drop the old one in a later release (expand, then contract).
+- **Never edit a merged migration.** Write a new one. Every stage has already recorded the old one as applied.
+- **No student personal data.** Students are IDs and teacher-chosen nicknames.
+
+**Connections:** the API uses Neon's pooled URL (`-pooler` in the hostname); migrations use the direct URL, because their lock lasts a whole session. TLS always verifies the server's certificate.
+
+**`/api/health` vs `/api/ready`:** `/health` says the process is up and doesn't touch the database (it's the startup probe, so a sleeping database can't block deploys). `/ready` also checks the database; the beta smoke test calls it.
+
+**Tests:** `src/db/db.test.ts` runs against real Postgres in a throwaway database. Locally, it's skipped with a note if `npm run db:up` isn't running. In CI, a missing database fails the build.
