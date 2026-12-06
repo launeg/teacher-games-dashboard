@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import ClassCard from "../components/ClassCard";
 import AddClassModal from "../components/AddClassModal";
 import { useApp } from "../context/useApp";
+import { SignOutButton } from "../auth/SignOutButton";
 
 function TeacherDashboard() {
     const { classes, addClass } = useApp();
@@ -15,6 +16,7 @@ function TeacherDashboard() {
                 <div>
                     <h1 className="text-4xl font-extrabold text-brand-blue tracking-tight">Español con Negrin</h1>
                     <p className="text-slate-500 mt-2 text-lg">Maestra Dashboard / Manage your classes</p>
+                    <div className="mt-2"><SignOutButton /></div>
                 </div>
                 <div className="flex gap-4">
                     <Link

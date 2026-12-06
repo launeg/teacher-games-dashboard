@@ -25,6 +25,9 @@ locals {
   # Cloud Run's predictable URL for each stage's API service. The web app's nginx forwards
   # /api/* there. Must match metadata.name in deploy/api/run/service-<stage>.yaml.
   api_origin = { for stage in keys(var.stages) : stage => "https://tgd-api-${stage}-${local.project_number}.${var.region}.run.app" }
+  # The website's address per stage. The API builds its sign-in callback URL from it and checks
+  # it against the Origin header of state-changing requests.
+  web_origin = { for stage in keys(var.stages) : stage => "https://tgd-web-${stage}-${local.project_number}.${var.region}.run.app" }
 
   # One target per (app, stage), keyed "app/stage".
   targets = {
@@ -51,7 +54,7 @@ resource "google_clouddeploy_target" "stage" {
   # Values substituted into deploy/<app>/run/*.yaml at render time ("# from-param:").
   deploy_parameters = merge(
     { runtimeServiceAccount = each.value.app == "web" ? google_service_account.web_runtime.email : google_service_account.api_runtime[each.value.stage].email },
-    each.value.app == "web" ? { apiOrigin = local.api_origin[each.value.stage] } : { projectId = var.project_id },
+    each.value.app == "web" ? { apiOrigin = local.api_origin[each.value.stage] } : { projectId = var.project_id, webOrigin = local.web_origin[each.value.stage] },
   )
 
   execution_configs {

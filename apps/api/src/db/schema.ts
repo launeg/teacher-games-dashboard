@@ -68,3 +68,36 @@ export const classJoinCodes = pgTable(
     check('class_join_codes_expiry_after_creation', sql`${t.expiresAt} > ${t.createdAt}`),
   ],
 )
+
+/**
+ * Who may create a teacher account (invite-only for now). Emails are stored lowercase and
+ * compared that way. Managed with `npm run invite -w @tgd/api` (see README).
+ */
+export const teacherInvites = pgTable(
+  'teacher_invites',
+  {
+    email: text().primaryKey(),
+    invitedAt: createdAt(),
+    /** Who this is, for the person reading the list ("Laura's dad"). Optional. */
+    note: text(),
+  },
+  (t) => [check('teacher_invites_email_lowercase', sql`${t.email} = lower(${t.email})`)],
+)
+
+/**
+ * Signed-in sessions. The browser's cookie holds a random token; only its SHA-256 hash is
+ * stored here, so someone who reads this table still can't sign in as anyone.
+ */
+export const sessions = pgTable(
+  'sessions',
+  {
+    /** SHA-256 (hex) of the cookie token. */
+    id: text().primaryKey(),
+    teacherId: uuid()
+      .notNull()
+      .references(() => teachers.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (t) => [index().on(t.teacherId), index().on(t.expiresAt)],
+)

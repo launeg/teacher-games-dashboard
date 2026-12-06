@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server'
 import { fileURLToPath } from 'node:url'
 import { createApp } from './app'
+import { oidcProvider } from './auth/identity'
 import { loadConfig } from './config'
 import { createDatabase } from './db/client'
 import { runMigrations } from './db/migrate'
@@ -23,7 +24,7 @@ try {
   process.exit(1)
 }
 const database = createDatabase(config.databaseUrl)
-const app = createApp({ config, logger, database })
+const app = createApp({ config, logger, database, identity: oidcProvider(config.oidc) })
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   logger.info('listening', { port: info.port })

@@ -58,6 +58,7 @@ jobs:
           --health-retries 15
     env:
       TEST_DATABASE_URL: postgres://tgd:tgd@localhost:5432/tgd
+      TEST_OIDC_ISSUER: http://localhost:8089/default
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,6 +66,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Mock Google sign-in for the API's OpenID Connect tests (same as compose.yaml). Started
+      # here, not as a service: its image has no shell for a health check, so we poll it.
+      - name: Start mock sign-in provider
+        run: |
+          docker run -d --name oidc -p 8089:8089 -e SERVER_PORT=8089 -e JSON_CONFIG_PATH=/config/mock-oidc.json \
+            -v "$PWD/dev/mock-oidc.json:/config/mock-oidc.json:ro" ghcr.io/navikt/mock-oauth2-server:7.0.2
+          node dev/wait-for.mjs http://localhost:8089/isalive
       # Fails if coverage drops below the floor in vite.config.ts
       - run: npm run coverage
 
@@ -91,23 +99,20 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: docker build -f apps/api/Dockerfile --build-arg APP_VERSION=${{ github.sha }} -t tgd-api:ci .
-      - run: docker build -f apps/web/Dockerfile -t tgd-web:ci .
-      - name: Start the API, then the website pointing at it
+      # The same containers as `npm run stack`: database, mock Google sign-in, API and website.
+      - name: Start the stack
         run: |
-          docker network create tgd
-          docker run -d --rm --name db --network tgd -e POSTGRES_USER=tgd -e POSTGRES_PASSWORD=tgd -e POSTGRES_DB=tgd --health-cmd "pg_isready -h 127.0.0.1 -U tgd -d tgd" --health-interval 1s postgres:18-alpine
-          for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' db)" = healthy ] && break; sleep 1; done
-          docker run -d --name api --network tgd -e STAGE=test -e DATABASE_URL=postgres://tgd:tgd@db:5432/tgd tgd-api:ci
-          docker run -d --name web --network tgd -p 8080:8080 -e API_ORIGIN=http://api:8080 tgd-web:ci
-          # Fail here, with logs, if either container didn't come up. (No --rm on api/web, so a
-          # crashed container's logs are still there to print.)
-          for i in $(seq 1 30); do curl -fsS http://localhost:8080/api/health && exit 0; sleep 1; done
-          docker logs db; docker logs api; docker logs web; exit 1
+          docker compose --profile full up -d --build --wait
+          node dev/wait-for.mjs http://localhost:18080/api/ready 90 || { docker compose logs; exit 1; }
+      - name: Invite the e2e teacher
+        run: docker compose exec -T db psql -U tgd -d tgd -c "insert into teacher_invites (email, note) values ('teacher@example.test', 'e2e')"
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
         env:
-          BASE_URL: http://localhost:8080
+          BASE_URL: http://localhost:18080
+      - name: Container logs
+        if: failure()
+        run: docker compose --profile full logs
       - name: Upload test report (open index.html to see traces and screenshots)
         if: failure()
         uses: actions/upload-artifact@v4

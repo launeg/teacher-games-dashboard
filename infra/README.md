@@ -5,7 +5,7 @@ Everything in GCP is defined here with [OpenTofu](https://opentofu.org) (an open
 | Folder | What it manages | State |
 |---|---|---|
 | `bootstrap/` | The `tgd-nwang-infra` project's state bucket and who may use it | `gs://tgd-nwang-infra-tofu-state/bootstrap` |
-| `project/` | APIs, service accounts and permissions, image registry, release source bucket, keyless GitHub login, Cloud Deploy pipeline and targets, budget | `gs://tgd-nwang-infra-tofu-state/project` |
+| `project/` | APIs, service accounts and permissions, image registry, release source bucket, keyless GitHub login, Cloud Deploy pipeline and targets, budget, Neon databases, secret slots for the Google sign-in client secrets (`oauth.tf`; the values are added by hand) | `gs://tgd-nwang-infra-tofu-state/project` |
 
 **Two projects.** `tgd-nwang` runs the app (every stage, for now). `tgd-nwang-infra` holds only infrastructure tooling: today the state bucket. Deploy jobs in `tgd-nwang` can read and write every bucket in their own project, so state must not live there. Only people (you and Laura) can read or write state; no robot account can.
 
@@ -33,6 +33,7 @@ export NEON_API_KEY=$(gcloud secrets versions access latest --secret=neon-api-ke
 
 - **New database role?** Neon's provider can't read a role's password in the same run that creates it. Apply the role first (`tofu apply -target=neon_role.app`), then apply everything.
 - **Rotate a stage's password:** reset the role's password in Neon's console, then bump `secret_data_wo_version` in `neon.tf` and apply. The new connection string goes straight to Secret Manager; passwords never enter OpenTofu state.
+- **Google sign-in secrets:** `oauth.tf` creates the empty `google-oauth-client-secret-<stage>` secrets and lets only that stage's API read them. The values (and the OAuth clients themselves) are made by hand: see "Google sign-in" in `docs/DEPLOYMENT.md`.
 - **Never "reset from parent" on dev or beta** once prod holds real student data: that copies prod's data into them.
 
 ## Making a change

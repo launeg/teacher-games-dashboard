@@ -10,9 +10,9 @@
   "scripts": {
     "dev": "npm run dev -w @tgd/web --",
     "dev:api": "npm run dev -w @tgd/api",
-    "db:up": "docker compose up -d db --wait",
+    "db:up": "docker compose up -d db oidc --wait && node dev/wait-for.mjs http://localhost:8089/isalive",
     "db:down": "docker compose down",
-    "db:reset": "docker compose down -v && docker compose up -d db --wait",
+    "db:reset": "docker compose down -v && npm run db:up",
     "stack": "docker compose --profile full up --build",
     "build": "npm run build --workspaces --if-present",
     "lint": "eslint .",

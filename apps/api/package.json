@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "invite": "tsx src/scripts/invite.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
@@ -27,6 +28,7 @@
     "@hono/zod-openapi": "^1.6.4",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
+    "openid-client": "^6.9.1",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
   }

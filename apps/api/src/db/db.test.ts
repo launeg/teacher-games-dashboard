@@ -1,57 +1,24 @@
-import { randomBytes } from 'node:crypto'
 import { mkdtempSync, writeFileSync, cpSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LOCAL_DATABASE_URL } from '../config'
 import { createLogger } from '../logger'
+import { createTestDatabase, databaseAvailable, MIGRATIONS_DIR, quietLogger as quiet } from '../test/database'
 import { createDatabase, withVerifiedTls } from './client'
-import { fileURLToPath } from 'node:url'
 import { directUrl, runMigrations } from './migrate'
 import { classes, classJoinCodes, teachers } from './schema'
 
-// Real-Postgres tests. Each run creates a throwaway database and drops it afterwards.
-// Locally: `npm run db:up` first (they're skipped, with a note, if Postgres isn't running).
-// In CI they must run: a missing database fails the build instead of skipping.
-const ADMIN_URL = process.env.TEST_DATABASE_URL ?? LOCAL_DATABASE_URL
-const available = await canConnect(ADMIN_URL)
-if (!available && process.env.CI) throw new Error(`CI needs Postgres for database tests (${redact(ADMIN_URL)})`)
-if (!available) console.warn(`Skipping database tests: no Postgres at ${redact(ADMIN_URL)}. Run \`npm run db:up\`.`)
-
-async function canConnect(url: string) {
-  const c = new pg.Client({ connectionString: url, connectionTimeoutMillis: 2_000 })
-  try {
-    await c.connect()
-    return true
-  } catch {
-    return false
-  } finally {
-    await c.end().catch(() => {})
-  }
-}
-function redact(url: string) {
-  const u = new URL(url)
-  u.password = u.password ? '***' : ''
-  return u.toString()
-}
-
-const MIGRATIONS_DIR = fileURLToPath(new URL('../../drizzle', import.meta.url))
-const quiet = createLogger({ level: 'error', write: () => {} })
+const available = await databaseAvailable()
 
 describe.runIf(available)('database', () => {
-  const name = `tgd_test_${randomBytes(4).toString('hex')}`
-  const url = Object.assign(new URL(ADMIN_URL), { pathname: `/${name}` }).toString()
-  const admin = new pg.Client({ connectionString: ADMIN_URL })
+  let url = ''
+  let drop = async () => {}
 
   beforeAll(async () => {
-    await admin.connect()
-    await admin.query(`create database ${name}`)
+    // Empty: these tests apply the migrations themselves.
+    ;({ url, drop } = await createTestDatabase({ migrate: false }))
   })
-  afterAll(async () => {
-    await admin.query(`drop database if exists ${name} with (force)`)
-    await admin.end()
-  })
+  afterAll(() => drop())
 
   it('applies every migration to an empty database, and instances starting together take turns', async () => {
     await Promise.all([runMigrations(url, MIGRATIONS_DIR, quiet), runMigrations(url, MIGRATIONS_DIR, quiet), runMigrations(url, MIGRATIONS_DIR, quiet)])
@@ -60,7 +27,7 @@ describe.runIf(available)('database', () => {
       const { rows } = await c.db.$client.query<{ table_name: string }>(
         `select table_name from information_schema.tables where table_schema = 'public' order by 1`,
       )
-      expect(rows.map((r) => r.table_name)).toEqual(['class_join_codes', 'classes', 'teachers'])
+      expect(rows.map((r) => r.table_name)).toEqual(['class_join_codes', 'classes', 'sessions', 'teacher_invites', 'teachers'])
       const applied = await c.db.$client.query('select count(*)::int as n from drizzle.__drizzle_migrations')
       expect(applied.rows[0].n).toBe(journalEntries())
     } finally {
