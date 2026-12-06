@@ -1,0 +1,11 @@
+// Plain TypeScript, no Node or browser APIs: it runs in the website, the API and games.
+// Apps import the source directly (no build step); their bundlers compile it.
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "types": []
+  },
+  "include": ["src", "vitest.config.ts"]
+}

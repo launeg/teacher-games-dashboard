@@ -1,0 +1,124 @@
+import { z } from 'zod'
+
+// DRAFT lesson contract. This is the shape a lesson takes everywhere: written by a teacher or
+// drafted by AI, stored by the API, and played by games. It will change after Laura's
+// interview with her dad (our first teacher) about how he plans lessons; until then, treat
+// every field as provisional. Laura owns this contract.
+//
+// Design rules:
+// - Items have stable IDs, so stats ("40% got this wrong") survive edits and reordering.
+// - Games get items through the host and the host checks answers (checkAnswer), so a game
+//   can't miscount, and every game scores the same way.
+// - Learn, don't fail: every item can carry a hint and an explanation to show after answering.
+
+const Id = z
+  .string()
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'lowercase letters, digits and single dashes, e.g. "el-mesa"')
+  .max(64)
+
+const NonEmpty = z.string().trim().min(1)
+
+/** Fields every item has, whatever its type. */
+const ItemBase = z.object({
+  id: Id,
+  /** What the item practises, for stats and adaptive difficulty, e.g. "gender:feminine". */
+  skills: z.array(NonEmpty).min(1),
+  /** 1 easiest to 3 hardest. Games use it to adapt: easier after misses, harder after streaks. */
+  difficulty: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  /** Offered when a student is stuck, before they answer. */
+  hint: NonEmpty.optional(),
+  /** Shown after answering, right or wrong. */
+  explanation: NonEmpty.optional(),
+})
+
+/** Pick one of several options. */
+export const MultipleChoiceItem = ItemBase.extend({
+  type: z.literal('multiple_choice'),
+  prompt: NonEmpty,
+  choices: z.array(NonEmpty).min(2).max(6),
+  /** Index into choices. */
+  answer: z.int().min(0),
+})
+
+/** A term and its meaning (vocabulary). Typed answers; games may also turn it into matching. */
+export const TermItem = ItemBase.extend({
+  type: z.literal('term'),
+  /** What the student sees, e.g. "hello". */
+  prompt: NonEmpty,
+  /** The expected answer, e.g. "hola". */
+  answer: NonEmpty,
+  /** Other answers that count as fully right, e.g. "buenas" for "hello". */
+  alsoAccepted: z.array(NonEmpty).default([]),
+})
+
+/** A sentence with one blank, written as "___". */
+export const FillBlankItem = ItemBase.extend({
+  type: z.literal('fill_blank'),
+  text: NonEmpty.refine((t) => t.split('___').length === 2, 'must contain exactly one "___"'),
+  /** Every answer that counts as right. */
+  answers: z.array(NonEmpty).min(1),
+})
+
+/** A fraction answer. Equivalent fractions (2/4 for 1/2) count as right. */
+export const FractionItem = ItemBase.extend({
+  type: z.literal('fraction'),
+  prompt: NonEmpty,
+  answer: z.object({ numerator: z.int(), denominator: z.int().min(1) }),
+})
+
+export const Item = z
+  .discriminatedUnion('type', [MultipleChoiceItem, TermItem, FillBlankItem, FractionItem])
+  .superRefine((item, ctx) => {
+    if (item.type === 'multiple_choice') {
+      if (item.answer >= item.choices.length) {
+        ctx.addIssue({ code: 'custom', path: ['answer'], message: 'answer must be the index of one of the choices' })
+      }
+      if (new Set(item.choices.map(fold)).size !== item.choices.length) {
+        ctx.addIssue({ code: 'custom', path: ['choices'], message: 'choices must be different from each other' })
+      }
+    }
+  })
+
+export const Lesson = z
+  .object({
+    id: Id,
+    /** Increases on every published change. Results record which version a student played. */
+    version: z.int().min(1),
+    status: z.enum(['draft', 'published']),
+    title: NonEmpty,
+    /** e.g. "spanish", "math". Free text for now; may become a fixed list. */
+    subject: NonEmpty,
+    /** Language of the content being learned (BCP 47), e.g. "es". Absent for math. */
+    language: z.string().regex(/^[a-z]{2,3}(-[A-Z]{2})?$/).optional(),
+    /** "Can do" goals in the teacher's words, e.g. "I can pick el or la for common nouns". */
+    objectives: z.array(NonEmpty).min(1),
+    items: z.array(Item).min(1),
+  })
+  .superRefine((lesson, ctx) => {
+    const seen = new Set<string>()
+    lesson.items.forEach((item, i) => {
+      if (seen.has(item.id)) {
+        ctx.addIssue({ code: 'custom', path: ['items', i, 'id'], message: `duplicate item id "${item.id}"` })
+      }
+      seen.add(item.id)
+    })
+  })
+
+export type MultipleChoiceItem = z.infer<typeof MultipleChoiceItem>
+export type TermItem = z.infer<typeof TermItem>
+export type FillBlankItem = z.infer<typeof FillBlankItem>
+export type FractionItem = z.infer<typeof FractionItem>
+export type Item = z.infer<typeof Item>
+/** A lesson as written (defaults not yet applied). Use Lesson.parse() to get a Lesson. */
+export type LessonInput = z.input<typeof Lesson>
+export type Lesson = z.infer<typeof Lesson>
+
+/** Case-, space- and punctuation-insensitive form used to compare typed answers. */
+export function fold(s: string): string {
+  return s
+    .normalize('NFC')
+    .toLocaleLowerCase('es')
+    .replace(/[¿?¡!.,;:"']/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
