@@ -1,5 +1,5 @@
 # CI on every PR; on merge to main, also build the image once and hand it to Cloud Deploy.
-# Cloud Deploy then takes it dev -> beta -> prod (see deploy/clouddeploy.yaml).
+# Cloud Deploy then takes it dev -> beta -> prod (pipeline defined in infra/project/deploy.tf).
 name: pipeline
 
 on:
@@ -86,10 +86,32 @@ jobs:
           path: apps/*/playwright-report/
           retention-days: 7
 
+  # Infrastructure code: formatting, validation, and unit tests against a mocked provider
+  # (no cloud credentials needed). Plan/apply against GCP happen from a laptop for now.
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.13.11
+      - run: tofu fmt -check -recursive infra
+      - name: Validate and test infra/project
+        working-directory: infra/project
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+          tofu test
+      - name: Validate infra/bootstrap
+        working-directory: infra/bootstrap
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+
   # The single required check for branch protection: passes only if every job above passed.
   ci-ok:
     if: always()
-    needs: [lint, typecheck, test, build, e2e]
+    needs: [lint, typecheck, test, build, e2e, infra]
     runs-on: ubuntu-latest
     steps:
       - run: |

@@ -14,7 +14,7 @@ spec:
     spec:
       # Runs as a dedicated service account with no project roles (a static site needs none),
       # instead of the default compute account, which has Editor on the whole project.
-      # The real email comes from the target's deployParameters (deploy/clouddeploy.yaml).
+      # The real email comes from the target's deployParameters (infra/project/deploy.tf).
       serviceAccountName: web-runtime # from-param: ${runtimeServiceAccount}
       containers:
         - image: app
