@@ -25,8 +25,9 @@ export function checkAnswer(item: Item, response: Response): Verdict {
     case 'fraction': {
       const f = parseFraction(response)
       if (!f) return 'incorrect'
-      // a/b == c/d  <=>  a*d == c*b (denominators are positive).
-      return f.numerator * item.answer.denominator === item.answer.numerator * f.denominator ? 'correct' : 'incorrect'
+      // a/b == c/d  <=>  a*d == c*b (denominators are positive). BigInt: exact for any size.
+      const { numerator, denominator } = item.answer
+      return f.numerator * BigInt(denominator) === BigInt(numerator) * f.denominator ? 'correct' : 'incorrect'
     }
   }
 }
@@ -49,12 +50,36 @@ export function withoutAccents(s: string): string {
   return Array.from(fold(s), (ch) => (ch === 'ñ' ? ch : ch.normalize('NFD').replace(/\p{Diacritic}/gu, ''))).join('')
 }
 
-/** "3/4", " -3 / 4 ", or a whole number "2". Null if it isn't one. */
-export function parseFraction(response: Response): { numerator: number; denominator: number } | null {
-  const text = typeof response === 'number' ? String(response) : response
-  const m = /^\s*(-?\d+)\s*(?:\/\s*(\d+)\s*)?$/.exec(text)
-  if (!m) return null
-  const numerator = Number(m[1])
-  const denominator = m[2] === undefined ? 1 : Number(m[2])
-  return denominator === 0 ? null : { numerator, denominator }
+/** Longest whole-number part we read. Longer input is a typo or a key-mash, not an answer. */
+const MAX_DIGITS = 9
+/** Most decimal places we read ("0.125" has 3). */
+const MAX_DECIMALS = 6
+
+/**
+ * Reads a typed number as an exact fraction (BigInt, so nothing overflows or rounds):
+ * "3/4", "-3 / 4", a whole number "2", a mixed number "1 1/2" (= 3/2), or a decimal "0.5"
+ * (= 5/10; only exact decimals match, so 0.33 is not 1/3). Null if it isn't one of those.
+ */
+export function parseFraction(response: Response): { numerator: bigint; denominator: bigint } | null {
+  const text = (typeof response === 'number' ? String(response) : response).trim()
+  const d = `\\d{1,${MAX_DIGITS}}`
+  let m: RegExpExecArray | null
+
+  // Fraction, optionally after a whole number: "3/4", "-3/4", "1 1/2", "-1 1/2".
+  if ((m = new RegExp(`^(-)?\\s*(?:(${d})\\s+)?(${d})\\s*/\\s*(${d})$`).exec(text))) {
+    const [, minus, whole, num, den] = m
+    const denominator = BigInt(den!)
+    if (denominator === 0n) return null
+    const magnitude = BigInt(whole ?? '0') * denominator + BigInt(num!)
+    return { numerator: minus ? -magnitude : magnitude, denominator }
+  }
+  // Whole number or decimal: "2", "-2", "0.5", ".5".
+  if ((m = new RegExp(`^(-)?\\s*(${d})?(?:[.,](\\d{1,${MAX_DECIMALS}}))?$`).exec(text))) {
+    const [, minus, whole, decimals] = m
+    if (whole === undefined && decimals === undefined) return null
+    const denominator = 10n ** BigInt(decimals?.length ?? 0)
+    const magnitude = BigInt(whole ?? '0') * denominator + BigInt(decimals ?? '0')
+    return { numerator: minus ? -magnitude : magnitude, denominator }
+  }
+  return null
 }

@@ -43,6 +43,9 @@ export const SkillRef = z
     message: `unknown skill framework; use one of: ${SKILL_FRAMEWORKS.join(', ')}`,
   })
 
+// The per-type schemas below are deliberately not exported: always validate with Item (or
+// Lesson), which adds the cross-field checks (e.g. a multiple-choice answer must exist).
+
 /** Fields every item has, whatever its type. */
 const ItemBase = z.object({
   id: Id,
@@ -57,7 +60,7 @@ const ItemBase = z.object({
 })
 
 /** Pick one of several options. */
-export const MultipleChoiceItem = ItemBase.extend({
+const MultipleChoiceItem = ItemBase.extend({
   type: z.literal('multiple_choice'),
   prompt: NonEmpty,
   choices: z.array(NonEmpty).min(2).max(6),
@@ -72,7 +75,7 @@ export const MultipleChoiceItem = ItemBase.extend({
 const AccentsMatter = z.boolean().default(false)
 
 /** A term and its meaning (vocabulary). Typed answers; games may also turn it into matching. */
-export const TermItem = ItemBase.extend({
+const TermItem = ItemBase.extend({
   type: z.literal('term'),
   /** What the student sees, e.g. "hello". */
   prompt: NonEmpty,
@@ -83,17 +86,20 @@ export const TermItem = ItemBase.extend({
   accentsMatter: AccentsMatter,
 })
 
-/** A sentence with one blank, written as "___". */
-export const FillBlankItem = ItemBase.extend({
+/** A run of 3 or more underscores is one blank: "___" and "______" are the same. */
+export const BLANK = /_{3,}/g
+
+/** A sentence with one blank, written as 3 or more underscores ("___"). */
+const FillBlankItem = ItemBase.extend({
   type: z.literal('fill_blank'),
-  text: NonEmpty.refine((t) => t.split('___').length === 2, 'must contain exactly one "___"'),
+  text: NonEmpty.refine((t) => (t.match(BLANK) ?? []).length === 1, 'must contain exactly one blank ("___")'),
   /** Every answer that counts as right. */
   answers: z.array(NonEmpty).min(1),
   accentsMatter: AccentsMatter,
 })
 
 /** A fraction answer. Equivalent fractions (2/4 for 1/2) count as right. */
-export const FractionItem = ItemBase.extend({
+const FractionItem = ItemBase.extend({
   type: z.literal('fraction'),
   prompt: NonEmpty,
   answer: z.object({ numerator: z.int(), denominator: z.int().min(1) }),
@@ -106,7 +112,9 @@ export const Item = z
       if (item.answer >= item.choices.length) {
         ctx.addIssue({ code: 'custom', path: ['answer'], message: 'answer must be the index of one of the choices' })
       }
-      if (new Set(item.choices.map(fold)).size !== item.choices.length) {
+      // Case and spacing only: punctuation matters in choices ("1.5" and "15" are different).
+      const same = (c: string) => c.toLocaleLowerCase('es').replace(/\s+/g, ' ').trim()
+      if (new Set(item.choices.map(same)).size !== item.choices.length) {
         ctx.addIssue({ code: 'custom', path: ['choices'], message: 'choices must be different from each other' })
       }
     }
@@ -152,7 +160,8 @@ export function fold(s: string): string {
   return s
     .normalize('NFC')
     .toLocaleLowerCase('es')
-    .replace(/[¿?¡!.,;:"']/g, '')
+    // Includes curly quotes and guillemets: phone keyboards type ’ for '.
+    .replace(/[¿?¡!.,;:"'’‘“”«»]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
 }

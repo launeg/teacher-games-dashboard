@@ -20,7 +20,15 @@ export const spanishGreetings: LessonInput = {
       alsoAccepted: ['chao', 'chau'],
       explanation: 'Adiós has an accent on the o.',
     },
-    { id: 'good-morning', type: 'term', skills: ['custom:greetings'], difficulty: 1, prompt: 'good morning', answer: 'buenos días' },
+    {
+      id: 'good-morning',
+      type: 'term',
+      skills: ['custom:greetings'],
+      difficulty: 1,
+      prompt: 'good morning',
+      answer: 'buenos días',
+      alsoAccepted: ['buen día'], // common in Latin America
+    },
     {
       id: 'good-night',
       type: 'term',
@@ -37,6 +45,7 @@ export const spanishGreetings: LessonInput = {
       difficulty: 2,
       prompt: 'How are you? (to a friend)',
       answer: '¿Cómo estás?',
+      alsoAccepted: ['¿Qué tal?', '¿Cómo te va?'],
       hint: 'It starts with "Cómo".',
     },
     {

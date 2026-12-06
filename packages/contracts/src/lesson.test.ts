@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { checkAnswer, Item, Lesson, mockLessons, parseFraction, SkillRef, withoutAccents } from './index'
+import { checkAnswer, Item, Lesson, parseFraction, SkillRef, withoutAccents } from './index'
+import { mockLessons } from './mock'
 
 const mc = { id: 'q', type: 'multiple_choice', skills: ['custom:s'], difficulty: 1, prompt: 'p', choices: ['a', 'b'], answer: 1 }
 const lesson = (items: unknown[]) => ({
@@ -35,8 +36,8 @@ describe('Lesson validation (catches authoring mistakes)', () => {
     ['a multiple-choice answer outside the choices', [{ ...mc, answer: 2 }], /index of one of the choices/],
     ['duplicate choices (ignoring case)', [{ ...mc, choices: ['El', 'el'] }], /different from each other/],
     ['duplicate item ids', [mc, mc], /duplicate item id "q"/],
-    ['a fill-in-the-blank with no blank', [{ id: 'f', type: 'fill_blank', skills: ['custom:s'], difficulty: 1, text: 'no blank', answers: ['x'] }], /exactly one "___"/],
-    ['a fill-in-the-blank with two blanks', [{ id: 'f', type: 'fill_blank', skills: ['custom:s'], difficulty: 1, text: '___ y ___', answers: ['x'] }], /exactly one "___"/],
+    ['a fill-in-the-blank with no blank', [{ id: 'f', type: 'fill_blank', skills: ['custom:s'], difficulty: 1, text: 'no blank', answers: ['x'] }], /exactly one blank/],
+    ['a fill-in-the-blank with two blanks', [{ id: 'f', type: 'fill_blank', skills: ['custom:s'], difficulty: 1, text: '___ y ___', answers: ['x'] }], /exactly one blank/],
     ['a zero denominator', [{ id: 'f', type: 'fraction', skills: ['custom:s'], difficulty: 1, prompt: 'p', answer: { numerator: 1, denominator: 0 } }], /denominator/],
     ['an unknown item type', [{ ...mc, type: 'essay' }], /type/],
     ['an item id with spaces', [{ ...mc, id: 'Has Space' }], /lowercase/],
@@ -121,11 +122,70 @@ describe('checkAnswer', () => {
 
 describe('parseFraction', () => {
   it.each([
-    ['3/4', { numerator: 3, denominator: 4 }],
-    ['-3 / 4', { numerator: -3, denominator: 4 }],
-    ['2', { numerator: 2, denominator: 1 }],
-    [5, { numerator: 5, denominator: 1 }],
-  ])('reads %s', (input, expected) => expect(parseFraction(input)).toEqual(expected))
+    ['3/4', 3n, 4n],
+    ['-3 / 4', -3n, 4n],
+    ['2', 2n, 1n],
+    [5, 5n, 1n],
+    ['1 1/2', 3n, 2n],
+    ['-1 1/2', -3n, 2n],
+    ['0.5', 5n, 10n],
+    ['.25', 25n, 100n],
+    ['1,5', 15n, 10n], // decimal comma, as written in Spanish
+  ] as const)('reads %s', (input, numerator, denominator) => expect(parseFraction(input)).toEqual({ numerator, denominator }))
 
-  it.each(['1/0', '1.5', '', 'a/b', '1/2/3'])('rejects %s', (input) => expect(parseFraction(input)).toBeNull())
+  it.each(['1/0', '', 'a/b', '1/2/3', '1..5', '-', '.', '1234567890/2', '0.1234567', 1e21])('rejects %s', (input) =>
+    expect(parseFraction(input)).toBeNull(),
+  )
+})
+
+describe('review fixes', () => {
+  const [, greetings, fractions] = mockLessons
+  const find = (items: readonly Item[] | undefined, id: string) => items!.find((i) => i.id === id)!
+  const half = find(fractions?.items, 'half-of-four')
+
+  it('rejects key-mashed huge numbers instead of overflowing to "correct"', () => {
+    const big = '9'.repeat(400)
+    expect(checkAnswer(half, `${big}/${big}`)).toBe('incorrect')
+    expect(checkAnswer(half, '50000000000000001/100000000000000000')).toBe('incorrect')
+  })
+
+  it('compares fractions exactly, with no rounding', () => {
+    expect(checkAnswer(half, '499999999/999999998')).toBe('correct')
+    expect(checkAnswer(half, '499999999/999999999')).toBe('incorrect')
+  })
+
+  it('accepts mixed numbers and exact decimals, but not rounded ones', () => {
+    const threeHalves = Item.parse({ id: 'f', type: 'fraction', skills: ['custom:s'], difficulty: 1, prompt: 'p', answer: { numerator: 3, denominator: 2 } })
+    expect(checkAnswer(threeHalves, '1 1/2')).toBe('correct')
+    expect(checkAnswer(threeHalves, '1.5')).toBe('correct')
+    expect(checkAnswer(half, '0.5')).toBe('correct')
+    const third = Item.parse({ id: 't', type: 'fraction', skills: ['custom:s'], difficulty: 1, prompt: 'p', answer: { numerator: 1, denominator: 3 } })
+    expect(checkAnswer(third, '0.33')).toBe('incorrect')
+  })
+
+  it('accepts other natural answers (alsoAccepted)', () => {
+    expect(checkAnswer(find(greetings?.items, 'how-are-you'), '¿Qué tal?')).toBe('correct')
+    expect(checkAnswer(find(greetings?.items, 'how-are-you'), 'como te va')).toBe('almost')
+    expect(checkAnswer(find(greetings?.items, 'good-morning'), 'Buen día')).toBe('correct')
+  })
+
+  it('ignores curly quotes and guillemets from phone keyboards', () => {
+    const term = Item.parse({ id: 't', type: 'term', skills: ['custom:s'], difficulty: 1, prompt: 'p', answer: "c'est" })
+    expect(checkAnswer(term, 'c’est')).toBe('correct')
+    expect(checkAnswer(term, '«c’est»')).toBe('correct')
+  })
+
+  it('treats any run of 3+ underscores as one blank', () => {
+    const fb = (text: string) => Item.safeParse({ id: 'b', type: 'fill_blank', skills: ['custom:s'], difficulty: 1, text, answers: ['x'] }).success
+    expect(fb('Yo ______ bien.')).toBe(true)
+    expect(fb('Yo ___ bien.')).toBe(true)
+    expect(fb('Yo __ bien.')).toBe(false)
+    expect(fb('___ y ______')).toBe(false)
+  })
+
+  it('keeps choices that differ only by punctuation ("1.5" vs "15")', () => {
+    const mc = { id: 'q', type: 'multiple_choice', skills: ['custom:s'], difficulty: 1, prompt: 'p', answer: 0 }
+    expect(Item.safeParse({ ...mc, choices: ['1.5', '15'] }).success).toBe(true)
+    expect(Item.safeParse({ ...mc, choices: ['El', ' el '] }).success).toBe(false)
+  })
 })
