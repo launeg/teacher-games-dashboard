@@ -12,6 +12,16 @@ variable "github_repo" {
   type        = string
 }
 
+variable "github_repo_id" {
+  description = "GitHub's numeric ID for github_repo (stable across renames). curl https://api.github.com/repos/OWNER/NAME | jq .id"
+  type        = string
+}
+
+variable "github_owner_id" {
+  description = "GitHub's numeric ID for the repo's owner. Same API response: .owner.id"
+  type        = string
+}
+
 variable "billing_account" {
   description = "Billing account ID. Not committed: set TF_VAR_billing_account (see infra/README.md)."
   type        = string
@@ -35,4 +45,17 @@ variable "stages" {
     require_approval = bool
     verify           = bool
   }))
+
+  validation {
+    condition     = length(distinct([for s in values(var.stages) : s.order])) == length(var.stages)
+    error_message = "Each stage needs a different order."
+  }
+  validation {
+    condition     = alltrue([for s in values(var.stages) : s.order >= 1 && s.order <= 999 && floor(s.order) == s.order])
+    error_message = "Stage order must be a whole number from 1 to 999."
+  }
+  validation {
+    condition     = alltrue([for name in keys(var.stages) : can(regex("^[a-z][a-z0-9-]*$", name))])
+    error_message = "Stage names must be lowercase letters, digits and dashes."
+  }
 }

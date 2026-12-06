@@ -8,7 +8,7 @@ terraform {
   }
   # State lives in the bucket created by infra/bootstrap.
   backend "gcs" {
-    bucket = "tgd-nwang-tofu-state"
+    bucket = "tgd-nwang-infra-tofu-state"
     prefix = "project"
   }
 }

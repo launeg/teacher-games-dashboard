@@ -14,23 +14,25 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   attribute_mapping = {
     "google.subject"       = "assertion.sub"
     "attribute.repository" = "assertion.repository"
-    # "owner/repo@refs/heads/branch": lets a grant name both the repo and the branch.
-    "attribute.repository_ref" = "assertion.repository + '@' + assertion.ref"
+    # Which workflow file, on which branch: "owner/repo/.github/workflows/x.yml@refs/heads/main".
+    "attribute.workflow_ref" = "assertion.job_workflow_ref"
   }
-  # Only this repo can log in at all. Which branch may do what is decided per grant below.
-  attribute_condition = "assertion.repository=='${var.github_repo}'"
+  # Only this repo can log in at all, matched by GitHub's numeric IDs, which (unlike names)
+  # can't be re-registered by someone else if the repo is renamed or deleted.
+  # Which workflow may do what is decided per grant below.
+  attribute_condition = "assertion.repository_id=='${var.github_repo_id}' && assertion.repository_owner_id=='${var.github_owner_id}'"
 
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
   }
 }
 
-# Only workflows running on main (the release job after a merge) may act as github-deployer.
-# Workflows on other branches, e.g. a PR that edits pipeline.yml, get nothing.
+# Only the deploy workflow, running on main (the release job after a merge), may act as
+# github-deployer. Other workflow files, and any workflow on another branch, get nothing.
 resource "google_service_account_iam_member" "github_repo_is_deployer" {
   service_account_id = google_service_account.github_deployer.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository_ref/${var.github_repo}@refs/heads/main"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.workflow_ref/${var.github_repo}/.github/workflows/pipeline.yml@refs/heads/main"
 }
 
 # The values GitHub Actions needs (repo variables GCP_WIF_PROVIDER and GCP_DEPLOYER_SA).

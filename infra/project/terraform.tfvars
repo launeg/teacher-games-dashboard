@@ -2,6 +2,10 @@ project_id  = "tgd-nwang"
 region      = "us-central1"
 github_repo = "launeg/teacher-games-dashboard"
 
+# GitHub's numeric IDs for the repo and its owner (stable even if renamed).
+github_repo_id  = "1123870865"
+github_owner_id = "105654966"
+
 owners = ["user:nathan.wang2323@gmail.com"]
 admins = ["user:negringarcialaura@gmail.com"]
 

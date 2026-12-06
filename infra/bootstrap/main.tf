@@ -1,6 +1,10 @@
 # Bootstrap: the one bucket that stores OpenTofu state for everything else.
-# It has to exist before any other stack can use it, so it's created first with local
-# state, and then this stack's own state is moved into the bucket (see infra/README.md).
+# It lives in its own project, tgd-nwang-infra, not in the app project (tgd-nwang): deploy
+# jobs there can read and write every bucket in their own project, and must not be able to
+# touch state. Nothing but infrastructure tooling goes in tgd-nwang-infra.
+#
+# The bucket has to exist before any stack can use it, so a brand-new setup creates it with
+# local state first, then moves this stack's own state into it (see infra/README.md).
 
 terraform {
   required_version = ">= 1.8"
@@ -11,14 +15,15 @@ terraform {
     }
   }
   backend "gcs" {
-    bucket = "tgd-nwang-tofu-state"
+    bucket = "tgd-nwang-infra-tofu-state"
     prefix = "bootstrap"
   }
 }
 
-variable "project_id" {
-  type    = string
-  default = "tgd-nwang"
+variable "infra_project_id" {
+  description = "Project that holds infrastructure tooling (state). Created by hand, see docs/DEPLOYMENT.md."
+  type        = string
+  default     = "tgd-nwang-infra"
 }
 
 variable "region" {
@@ -26,13 +31,37 @@ variable "region" {
   default = "us-central1"
 }
 
+variable "owners" {
+  description = "Full control of the infra project."
+  type        = list(string)
+  default     = ["user:nathan.wang2323@gmail.com"]
+}
+
+variable "state_editors" {
+  description = "People who may read and write state (run plan/apply) without owning the project."
+  type        = list(string)
+  default     = ["user:negringarcialaura@gmail.com"]
+
+  validation {
+    condition     = alltrue([for m in var.state_editors : startswith(m, "user:") || startswith(m, "group:")])
+    error_message = "State access is for people (user: or group:), never service accounts."
+  }
+}
+
 provider "google" {
-  project = var.project_id
+  project = var.infra_project_id
   region  = var.region
 }
 
-resource "google_storage_bucket" "tofu_state" {
-  name     = "${var.project_id}-tofu-state"
+resource "google_project_iam_member" "owners" {
+  for_each = toset(var.owners)
+  project  = var.infra_project_id
+  role     = "roles/owner"
+  member   = each.value
+}
+
+resource "google_storage_bucket" "state" {
+  name     = "${var.infra_project_id}-tofu-state"
   location = var.region # us-central1 Standard storage is inside the free tier
 
   uniform_bucket_level_access = true
@@ -68,6 +97,14 @@ resource "google_storage_bucket" "tofu_state" {
   }
 }
 
+# Read/write state objects (what plan and apply need), plus seeing the bucket itself.
+resource "google_storage_bucket_iam_member" "state_editors" {
+  for_each = { for pair in setproduct(var.state_editors, ["roles/storage.objectAdmin", "roles/storage.legacyBucketReader"]) : "${pair[0]}/${pair[1]}" => { member = pair[0], role = pair[1] } }
+  bucket   = google_storage_bucket.state.name
+  role     = each.value.role
+  member   = each.value.member
+}
+
 output "state_bucket" {
-  value = google_storage_bucket.tofu_state.name
+  value = google_storage_bucket.state.name
 }

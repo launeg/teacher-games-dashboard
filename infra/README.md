@@ -4,8 +4,10 @@ Everything in GCP is defined here with [OpenTofu](https://opentofu.org) (an open
 
 | Folder | What it manages | State |
 |---|---|---|
-| `bootstrap/` | The Cloud Storage bucket that holds state for everything else | `gs://tgd-nwang-tofu-state/bootstrap` |
-| `project/` | APIs, service accounts and permissions, image registry, keyless GitHub login, Cloud Deploy pipeline and targets, budget | `gs://tgd-nwang-tofu-state/project` |
+| `bootstrap/` | The `tgd-nwang-infra` project's state bucket and who may use it | `gs://tgd-nwang-infra-tofu-state/bootstrap` |
+| `project/` | APIs, service accounts and permissions, image registry, release source bucket, keyless GitHub login, Cloud Deploy pipeline and targets, budget | `gs://tgd-nwang-infra-tofu-state/project` |
+
+**Two projects.** `tgd-nwang` runs the app (every stage, for now). `tgd-nwang-infra` holds only infrastructure tooling: today the state bucket. Deploy jobs in `tgd-nwang` can read and write every bucket in their own project, so state must not live there. Only people (you and Laura) can read or write state; no robot account can.
 
 **Not managed here:** the Cloud Run services themselves. Cloud Deploy deploys those from `deploy/` on every release. Two tools managing the same resource would fight.
 
@@ -46,8 +48,11 @@ Open a PR with the change and paste the relevant part of `tofu plan` into it as 
 `project/tests/*.tftest.hcl` run against a mocked Google provider: no credentials, nothing created. CI runs them on every PR (`infra` job), along with `tofu fmt -check` and `tofu validate`. They pin down the rules that matter:
 
 - Promotion order is dev → beta → prod. Only prod needs approval, and only beta runs verification.
-- The website's account (`web-runtime`) has no project roles. No robot account gets owner, editor, admin, or any project-wide Cloud Storage role (that would include the state bucket).
-- GitHub can deploy only from workflows on `main` in this repo, and can only add objects to Cloud Deploy's release staging bucket.
+- The website's account (`web-runtime`) has no project roles. No robot account gets owner, editor, admin, or any project-wide Cloud Storage role.
+- State lives in `tgd-nwang-infra`, is versioned and private, and only people (never service accounts) can access it.
+- GitHub can deploy only from `pipeline.yml` running on `main` in this repo (matched by GitHub's numeric repo ID), and can only add objects to the release source bucket.
+- The default compute service account never keeps Editor.
+- Stages must have distinct orders; a bad `stages` value is rejected before anything is planned.
 - The registry keeps 10 images, and budget alerts are at $1, $5 and $10.
 
 Add or update a test whenever you add a rule worth protecting.
@@ -56,11 +61,12 @@ Add or update a test whenever you add a rule worth protecting.
 
 - **IAM is additive:** `google_*_iam_member`, one role for one member each. Never use `google_project_iam_policy` or `_binding`: they replace the whole policy and can lock out people and Google's own service agents.
 - **Service accounts are least privilege.** Grant `iam.serviceAccountUser` on a specific account, never project-wide.
+- **Deploy rights are tied to `.github/workflows/pipeline.yml` on `main`.** Renaming or moving that file, or deploying from a new workflow, needs a matching change to `github_repo_is_deployer` in `project/github_oidc.tf`, or the release step fails to log in.
 - **Nothing secret in this folder.** Secret values go in Secret Manager; OpenTofu manages only the secret's existence and who can read it.
 
 ## Bootstrap (only for a brand-new project)
 
-The state bucket must exist before any stack can store state in it, so `bootstrap/` starts with local state and then moves its own state into the bucket:
+The state bucket must exist before any stack can store state in it, so `bootstrap/` starts with local state and then moves its own state into the bucket. First create the infra project by hand (docs/DEPLOYMENT.md, step 1), then:
 
 ```bash
 cd infra/bootstrap

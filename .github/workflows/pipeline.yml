@@ -92,7 +92,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: opentofu/setup-opentofu@v1
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
         with:
           tofu_version: 1.13.11
       - run: tofu fmt -check -recursive infra
@@ -102,11 +102,12 @@ jobs:
           tofu init -backend=false -input=false
           tofu validate
           tofu test
-      - name: Validate infra/bootstrap
+      - name: Validate and test infra/bootstrap
         working-directory: infra/bootstrap
         run: |
           tofu init -backend=false -input=false
           tofu validate
+          tofu test
 
   # The single required check for branch protection: passes only if every job above passed.
   ci-ok:
@@ -151,4 +152,5 @@ jobs:
             --region=${{ vars.GCP_REGION }} \
             --delivery-pipeline=tgd-web \
             --source=deploy \
+            --gcs-source-staging-dir="gs://${{ vars.GCP_PROJECT_ID }}-release-source/source" \
             --images=app="$IMAGE"

@@ -28,7 +28,7 @@ Cost: everything scales to zero and stays within free tiers at prototype traffic
 
 ## One-time setup
 
-Everything in GCP (APIs, service accounts and permissions, image registry, keyless GitHub login, the Cloud Deploy pipeline, the budget) is defined as code in `infra/` with OpenTofu. See [`infra/README.md`](../infra/README.md) for how to plan and apply changes. Only the project itself and the billing link are created by hand.
+Everything in GCP (APIs, service accounts and permissions, image registry, keyless GitHub login, the Cloud Deploy pipeline, the budget) is defined as code in `infra/` with OpenTofu. See [`infra/README.md`](../infra/README.md) for how to plan and apply changes. Only the two projects (the app project and a small `-infra` project for OpenTofu state) and their billing links are created by hand.
 
 Use a **personal** Google account, not a work account. A brand-new project can return `PERMISSION_DENIED` for a few minutes even though you are Owner; wait a minute and re-run.
 
@@ -47,9 +47,14 @@ gcloud config set project $PROJECT_ID
 
 gcloud billing accounts list                      # copy the ACCOUNT_ID
 gcloud billing projects link $PROJECT_ID --billing-account=<ACCOUNT_ID>
+
+# A second, tiny project that only holds OpenTofu state, out of reach of deploy jobs.
+gcloud projects create $PROJECT_ID-infra --name="tgd infra"
+gcloud billing projects link $PROJECT_ID-infra --billing-account=<ACCOUNT_ID>
+gcloud services enable storage.googleapis.com --project=$PROJECT_ID-infra
 ```
 
-For a project other than `tgd-nwang`, change the project ID in `infra/project/terraform.tfvars` and the state bucket name in both `backend "gcs"` blocks.
+For a project other than `tgd-nwang`, change the project ID in `infra/project/terraform.tfvars`, `infra_project_id` in `infra/bootstrap/main.tf`, and the state bucket name in both `backend "gcs"` blocks. For a different GitHub repo, also change `github_repo`, `github_repo_id` and `github_owner_id` there (`curl https://api.github.com/repos/OWNER/NAME` shows `id` and `owner.id`).
 
 ### 2. Everything else: OpenTofu
 
