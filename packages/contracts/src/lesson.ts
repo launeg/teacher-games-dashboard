@@ -18,11 +18,36 @@ const Id = z
 
 const NonEmpty = z.string().trim().min(1)
 
+/**
+ * Skill frameworks a skill can come from. Adding one is a line here (plus its skill list,
+ * once the registry exists).
+ * - ccss: Common Core State Standards (math), e.g. "ccss:3.NF.A.1"
+ * - actfl: ACTFL proficiency levels and Can-Do statements (US world languages)
+ * - cefr: Common European Framework of Reference for languages (A1–C2)
+ * - pcic: Plan Curricular del Instituto Cervantes (Spanish, organised by CEFR level)
+ * - custom: a teacher's own skill, for when no standard fits. Can be linked to one later.
+ */
+export const SKILL_FRAMEWORKS = ['ccss', 'actfl', 'cefr', 'pcic', 'custom'] as const
+export type SkillFramework = (typeof SKILL_FRAMEWORKS)[number]
+
+/**
+ * A skill reference: "<framework>:<code>", e.g. "ccss:3.NF.A.3" or "custom:noun-gender".
+ * The format is checked here; whether the code exists in its framework is checked by the
+ * skills registry (coming later).
+ */
+export const SkillRef = z
+  .string()
+  .max(100)
+  .regex(/^[a-z]+:\S+$/, 'a skill looks like "<framework>:<code>", e.g. "ccss:3.NF.A.1" or "custom:noun-gender"')
+  .refine((ref) => (SKILL_FRAMEWORKS as readonly string[]).includes(ref.split(':')[0] ?? ''), {
+    message: `unknown skill framework; use one of: ${SKILL_FRAMEWORKS.join(', ')}`,
+  })
+
 /** Fields every item has, whatever its type. */
 const ItemBase = z.object({
   id: Id,
-  /** What the item practises, for stats and adaptive difficulty, e.g. "gender:feminine". */
-  skills: z.array(NonEmpty).min(1),
+  /** What the item practises (SkillRef), for stats and adaptive difficulty. */
+  skills: z.array(SkillRef).min(1),
   /** 1 easiest to 3 hardest. Games use it to adapt: easier after misses, harder after streaks. */
   difficulty: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   /** Offered when a student is stuck, before they answer. */
@@ -40,6 +65,12 @@ export const MultipleChoiceItem = ItemBase.extend({
   answer: z.int().min(0),
 })
 
+/**
+ * Set when the accent changes the word, so a missing accent is wrong, not "almost":
+ * sí (yes) vs si (if), él (he) vs el (the), está (is) vs esta (this).
+ */
+const AccentsMatter = z.boolean().default(false)
+
 /** A term and its meaning (vocabulary). Typed answers; games may also turn it into matching. */
 export const TermItem = ItemBase.extend({
   type: z.literal('term'),
@@ -49,6 +80,7 @@ export const TermItem = ItemBase.extend({
   answer: NonEmpty,
   /** Other answers that count as fully right, e.g. "buenas" for "hello". */
   alsoAccepted: z.array(NonEmpty).default([]),
+  accentsMatter: AccentsMatter,
 })
 
 /** A sentence with one blank, written as "___". */
@@ -57,6 +89,7 @@ export const FillBlankItem = ItemBase.extend({
   text: NonEmpty.refine((t) => t.split('___').length === 2, 'must contain exactly one "___"'),
   /** Every answer that counts as right. */
   answers: z.array(NonEmpty).min(1),
+  accentsMatter: AccentsMatter,
 })
 
 /** A fraction answer. Equivalent fractions (2/4 for 1/2) count as right. */
@@ -109,6 +142,7 @@ export type TermItem = z.infer<typeof TermItem>
 export type FillBlankItem = z.infer<typeof FillBlankItem>
 export type FractionItem = z.infer<typeof FractionItem>
 export type Item = z.infer<typeof Item>
+export type SkillRef = z.infer<typeof SkillRef>
 /** A lesson as written (defaults not yet applied). Use Lesson.parse() to get a Lesson. */
 export type LessonInput = z.input<typeof Lesson>
 export type Lesson = z.infer<typeof Lesson>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { checkAnswer, Item, Lesson, mockLessons, parseFraction } from './index'
+import { checkAnswer, Item, Lesson, mockLessons, parseFraction, SkillRef, withoutAccents } from './index'
 
-const mc = { id: 'q', type: 'multiple_choice', skills: ['s'], difficulty: 1, prompt: 'p', choices: ['a', 'b'], answer: 1 }
+const mc = { id: 'q', type: 'multiple_choice', skills: ['custom:s'], difficulty: 1, prompt: 'p', choices: ['a', 'b'], answer: 1 }
 const lesson = (items: unknown[]) => ({
   id: 'l',
   version: 1,
@@ -18,6 +18,12 @@ describe('mock lessons', () => {
     expect(mockLessons.every((l) => l.status === 'draft')).toBe(true)
   })
 
+  it('tag every item with known-framework skills (Common Core for math, custom for Spanish for now)', () => {
+    const skills = mockLessons.flatMap((l) => l.items.flatMap((i) => i.skills))
+    expect(skills.every((s) => SkillRef.safeParse(s).success)).toBe(true)
+    expect(mockLessons[2]?.items.flatMap((i) => i.skills).every((s) => s.startsWith('ccss:'))).toBe(true)
+  })
+
   it('use every item type', () => {
     const types = new Set(mockLessons.flatMap((l) => l.items.map((i) => i.type)))
     expect(types).toEqual(new Set(['multiple_choice', 'term', 'fill_blank', 'fraction']))
@@ -29,13 +35,16 @@ describe('Lesson validation (catches authoring mistakes)', () => {
     ['a multiple-choice answer outside the choices', [{ ...mc, answer: 2 }], /index of one of the choices/],
     ['duplicate choices (ignoring case)', [{ ...mc, choices: ['El', 'el'] }], /different from each other/],
     ['duplicate item ids', [mc, mc], /duplicate item id "q"/],
-    ['a fill-in-the-blank with no blank', [{ id: 'f', type: 'fill_blank', skills: ['s'], difficulty: 1, text: 'no blank', answers: ['x'] }], /exactly one "___"/],
-    ['a fill-in-the-blank with two blanks', [{ id: 'f', type: 'fill_blank', skills: ['s'], difficulty: 1, text: '___ y ___', answers: ['x'] }], /exactly one "___"/],
-    ['a zero denominator', [{ id: 'f', type: 'fraction', skills: ['s'], difficulty: 1, prompt: 'p', answer: { numerator: 1, denominator: 0 } }], /denominator/],
+    ['a fill-in-the-blank with no blank', [{ id: 'f', type: 'fill_blank', skills: ['custom:s'], difficulty: 1, text: 'no blank', answers: ['x'] }], /exactly one "___"/],
+    ['a fill-in-the-blank with two blanks', [{ id: 'f', type: 'fill_blank', skills: ['custom:s'], difficulty: 1, text: '___ y ___', answers: ['x'] }], /exactly one "___"/],
+    ['a zero denominator', [{ id: 'f', type: 'fraction', skills: ['custom:s'], difficulty: 1, prompt: 'p', answer: { numerator: 1, denominator: 0 } }], /denominator/],
     ['an unknown item type', [{ ...mc, type: 'essay' }], /type/],
     ['an item id with spaces', [{ ...mc, id: 'Has Space' }], /lowercase/],
     ['difficulty 4', [{ ...mc, difficulty: 4 }], /difficulty/],
     ['no skills', [{ ...mc, skills: [] }], /skills/],
+    ['a skill without a framework', [{ ...mc, skills: ['noun-gender'] }], /<framework>:<code>/],
+    ['a skill from an unknown framework', [{ ...mc, skills: ['gender:feminine'] }], /unknown skill framework/],
+    ['a skill code with spaces', [{ ...mc, skills: ['custom:noun gender'] }], /<framework>:<code>/],
   ])('rejects %s', (_, items, message) => {
     const result = Lesson.safeParse(lesson(items))
     expect(result.success).toBe(false)
@@ -48,8 +57,8 @@ describe('Lesson validation (catches authoring mistakes)', () => {
   })
 
   it('fills in defaults, e.g. alsoAccepted', () => {
-    const term = Item.parse({ id: 't', type: 'term', skills: ['s'], difficulty: 1, prompt: 'hello', answer: 'hola' })
-    expect(term).toMatchObject({ alsoAccepted: [] })
+    const term = Item.parse({ id: 't', type: 'term', skills: ['custom:s'], difficulty: 1, prompt: 'hello', answer: 'hola' })
+    expect(term).toMatchObject({ alsoAccepted: [], accentsMatter: false })
   })
 })
 
@@ -77,6 +86,21 @@ describe('checkAnswer', () => {
   it('a missing accent is "almost": a slip, not a wrong answer', () => {
     expect(checkAnswer(item(greetings?.items, 'goodbye'), 'adios')).toBe('almost')
     expect(checkAnswer(item(greetings?.items, 'how-are-you'), 'como estas')).toBe('almost')
+  })
+
+  it('ñ is a letter, not an accent: "ano" for "año" is wrong', () => {
+    const year = item(greetings?.items, 'happy-new-year')
+    expect(checkAnswer(year, 'feliz año nuevo')).toBe('correct')
+    expect(checkAnswer(year, 'feliz ano nuevo')).toBe('incorrect')
+    expect(withoutAccents('Señor Pérez')).toBe('señor perez')
+  })
+
+  it('when accents change the word (accentsMatter), a missing accent is wrong', () => {
+    const yes = item(greetings?.items, 'yes')
+    expect(checkAnswer(yes, 'Sí')).toBe('correct')
+    expect(checkAnswer(yes, 'si')).toBe('incorrect')
+    const blank = Item.parse({ id: 'b', type: 'fill_blank', skills: ['custom:s'], difficulty: 1, text: '___ es mi amigo.', answers: ['Él'], accentsMatter: true })
+    expect(checkAnswer(blank, 'el')).toBe('incorrect')
   })
 
   it('accepts listed alternatives and blanks', () => {

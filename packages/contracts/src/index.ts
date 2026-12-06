@@ -1,5 +1,5 @@
-export { Item, Lesson, fold } from './lesson'
-export type { FillBlankItem, FractionItem, LessonInput, MultipleChoiceItem, TermItem } from './lesson'
-export { checkAnswer, parseFraction } from './check-answer'
+export { Item, Lesson, SKILL_FRAMEWORKS, SkillRef, fold } from './lesson'
+export type { FillBlankItem, FractionItem, LessonInput, MultipleChoiceItem, SkillFramework, TermItem } from './lesson'
+export { checkAnswer, parseFraction, withoutAccents } from './check-answer'
 export type { Response, Verdict } from './check-answer'
 export { mockLessons } from './mock'

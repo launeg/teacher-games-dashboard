@@ -13,13 +13,13 @@ checkAnswer(lesson.items[0], 'adios')      // 'correct' | 'almost' | 'incorrect'
 
 ## Lessons
 
-A lesson has goals in the teacher's words (`objectives`) and a list of `items`. Each item has a stable `id`, the `skills` it practises, a `difficulty` from 1 to 3, and an optional `hint` and `explanation`.
+A lesson has goals in the teacher's words (`objectives`) and a list of `items`. Each item has a stable `id`, the `skills` it practises (like `ccss:3.NF.A.1` or `custom:noun-gender`), a `difficulty` from 1 to 3, and an optional `hint` and `explanation`.
 
 | Item type | Student does | Right answer |
 |---|---|---|
 | `multiple_choice` | picks one of 2–6 choices | the choice at index `answer` |
-| `term` | types a word or phrase (vocabulary) | `answer` or anything in `alsoAccepted` |
-| `fill_blank` | types the missing word in a sentence with `___` | anything in `answers` |
+| `term` | types a word or phrase (vocabulary) | `answer` or anything in `alsoAccepted` (see `accentsMatter`) |
+| `fill_blank` | types the missing word in a sentence with `___` | anything in `answers` (see `accentsMatter`) |
 | `fraction` | types a fraction like `3/4` | any equivalent fraction |
 
 More types will come (listening, matching, ordering, speaking).
@@ -29,8 +29,14 @@ More types will come (listening, matching, ordering, speaking).
 `checkAnswer` is the one place answers are judged, so every game scores the same way:
 
 - **correct:** right. Case, extra spaces and punctuation (`¿ ? ¡ !`) don't matter.
-- **almost:** right except for accents (`adios` for `adiós`). Count it toward progress and show the correct spelling: it's a slip, not a misunderstanding.
+- **almost:** right except for accent marks (`adios` for `adiós`). Count it toward progress and show the correct spelling: it's a slip, not a misunderstanding.
+  - Never for **ñ**: it's a separate letter (`ano` for `año` is wrong).
+  - Never when the item sets **`accentsMatter: true`**, for words where the accent changes the meaning: `sí`/`si`, `él`/`el`, `está`/`esta`, `tú`/`tu`.
 - **incorrect:** wrong. Show the `explanation`. Games never end because of a wrong answer.
+
+## Not decided yet
+
+- **Which skills exist.** Skills are written `<framework>:<code>`, from a known framework: `ccss` (Common Core), `actfl`, `cefr`, `pcic` (Instituto Cervantes curriculum) or `custom` (the teacher's own, when no standard fits). The format is checked now. A **skills registry** (its own PR) will list each framework's codes and check them. Teachers will pick a framework per class, choose skills from it (AI suggests, teacher confirms), and fall back to custom skills, which can be linked to a standard later. The mock lessons use Common Core for math and `custom:` for Spanish until we know which standard her dad's district uses.
 
 ## Mock lessons
 
