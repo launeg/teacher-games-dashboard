@@ -35,6 +35,10 @@ profiles:
                 curl -fsS "$url/api/health" | grep -q '"status":"ok"'
                 # The database is reachable with this stage's credentials (wakes it if suspended).
                 curl -fsS --max-time 30 "$url/api/ready" | grep -q '"database":"ok"'
+                # Signed out: /api/me is a 401 problem, never data.
+                [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/me")" = 401 ]
+                # Sign-in goes to the real Google (never a mock), with our client.
+                curl -s -o /dev/null -w '%{redirect_url}' "$url/api/auth/google/start" | grep -q '^https://accounts.google.com/.*client_id=853916319462-'
                 # Errors come back as Problem Details, not an HTML page.
                 curl -sS -o /dev/null -w '%{content_type}' "$url/api/does-not-exist" | grep -q 'application/problem+json'
               done

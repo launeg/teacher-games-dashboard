@@ -3,17 +3,23 @@ import { HTTPException } from 'hono/http-exception'
 import { describe, expect, it } from 'vitest'
 import { createApp, MAX_BODY_BYTES } from './app'
 import { loadConfig } from './config'
+import type { IdentityProvider } from './auth/identity'
 import type { Database } from './db/client'
 import { ApiError, type Problem } from './errors'
 import { createLogger } from './logger'
 import { createRouter } from './router'
 
-const healthyDatabase: Database = { ping: async () => {} }
+const healthyDatabase: Database = { ping: async () => {}, db: {} as Database['db'] }
+// These tests never sign in (see src/routes/auth.test.ts for that).
+const noIdentity: IdentityProvider = {
+  start: () => Promise.reject(new Error('not used')),
+  finish: () => Promise.reject(new Error('not used')),
+}
 
 function setup(env: Record<string, string> = {}, database: Database = healthyDatabase) {
   const lines: Record<string, unknown>[] = []
   const logger = createLogger({ level: 'debug', write: (l) => lines.push(JSON.parse(l)) })
-  const app = createApp({ config: loadConfig({ STAGE: 'test', APP_VERSION: 'v1', ...env }), logger, database })
+  const app = createApp({ config: loadConfig({ STAGE: 'test', APP_VERSION: 'v1', ...env }), logger, database, identity: noIdentity })
   return { app, lines }
 }
 
@@ -183,7 +189,7 @@ describe('GET /api/ready', () => {
   })
 
   it('is a 503 problem when the database does not, logging the cause but not returning it', async () => {
-    const { app, lines } = setup({}, { ping: () => Promise.reject(new Error('password authentication failed')) })
+    const { app, lines } = setup({}, { ...healthyDatabase, ping: () => Promise.reject(new Error('password authentication failed')) })
     const res = await app.request('/api/ready')
     expect(res.status).toBe(503)
     expect(res.headers.get('content-type')).toContain('application/problem+json')

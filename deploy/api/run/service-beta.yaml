@@ -33,6 +33,21 @@ spec:
                 secretKeyRef:
                   name: db-url-beta
                   key: latest
+            # Teacher sign-in with Google. The client ID is public; the secret comes from
+            # Secret Manager, readable only by this stage's account (infra/project/oauth.tf).
+            # OAuth client "tgd-nonprod" in the console (Google Auth Platform).
+            - name: OIDC_ISSUER
+              value: https://accounts.google.com
+            - name: OIDC_CLIENT_ID
+              value: 853916319462-n0udoo2mh2ppv7ph8ls8hmpqgtd73fu7.apps.googleusercontent.com
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: google-oauth-client-secret-beta
+                  key: latest
+            # The website's address: sign-in callback URL and allowed Origin for changes.
+            - name: PUBLIC_ORIGIN
+              value: http://localhost:5173 # from-param: ${webOrigin}
             - name: GOOGLE_CLOUD_PROJECT # links log lines to Cloud Trace
               value: local # from-param: ${projectId}
           resources:

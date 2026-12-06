@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test'
+import { canSignIn, signInAsTeacher } from './sign-in'
 
-// These run locally and in CI against the production Docker image. They can also target a
-// deployed stage (BASE_URL=...). Data lives in each test's own browser storage today, so
-// that's safe; once there's a backend, use dedicated test accounts.
+// These run in CI against the production Docker images (compose.yaml, with mock Google
+// sign-in). They can also target a deployed stage (BASE_URL=...), where tests that need to
+// sign in are skipped. Classes still live in each test's own browser storage today.
 
 test('teacher creates a class and a student joins, plays, and logs out', async ({ page }) => {
-  await page.goto('/')
+  test.skip(!canSignIn, 'needs mock sign-in')
+  await signInAsTeacher(page)
   await expect(page.getByRole('heading', { level: 1, name: 'Español con Negrin' })).toBeVisible()
 
   await page.getByRole('button', { name: /New Class/ }).click()
@@ -46,9 +48,12 @@ test('a student using a link for a class that does not exist is told so', async 
   await expect(page).toHaveURL(/\/class\/not-a-real-class$/)
 })
 
-test('deep links and reloads work (server falls back to the app)', async ({ page }) => {
+test('deep links and reloads work (server falls back to the app), and sign-in returns to them', async ({ page }) => {
+  test.skip(!canSignIn, 'needs mock sign-in')
   const response = await page.goto('/teacher/games')
   expect(response?.status()).toBe(200)
+  await signInAsTeacher(page, undefined, '/teacher/games')
+  await expect(page).toHaveURL(/\/teacher\/games$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Gemini Game Studio' })).toBeVisible()
 
   await page.reload()
@@ -60,5 +65,6 @@ test('unknown pages show the not-found page with a way home', async ({ page }) =
   await expect(page.getByRole('heading', { name: /Page Not Found/ })).toBeVisible()
 
   await page.getByRole('link', { name: /Go Home/ }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Español con Negrin' })).toBeVisible()
+  // Home is the teacher dashboard, so a signed-out visitor lands on sign-in.
+  await expect(page.getByRole('heading', { name: 'Teacher sign-in' })).toBeVisible()
 })

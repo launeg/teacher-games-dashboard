@@ -1,0 +1,21 @@
+{
+  "interactiveLogin": true,
+  "tokenCallbacks": [
+    {
+      "issuerId": "default",
+      "requestMappings": [
+        {
+          "requestParam": "subject",
+          "match": ".*",
+          "claims": {
+            "sub": "mock-${subject}",
+            "email": "${subject}",
+            "email_verified": true,
+            "name": "Test ${subject}",
+            "aud": "${clientId}"
+          }
+        }
+      ]
+    }
+  ]
+}

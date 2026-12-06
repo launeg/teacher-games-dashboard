@@ -64,11 +64,22 @@ For a project other than `tgd-nwang`, change the project ID in `infra/project/te
 
 Follow [`infra/README.md`](../infra/README.md): bootstrap the state bucket once, then `tofu apply` in `infra/project`. On a brand-new project, an apply can fail right after it enables an API; run it again.
 
-### 3. Tell GitHub where to deploy
+### 3. Google sign-in (OAuth clients)
+
+Teachers sign in with Google. Two OAuth clients, made by hand in the console (Google Auth Platform → Clients; there's no API for this): **tgd-nonprod** (dev, beta and local) and **tgd-prod**. Both are "Web application" clients.
+
+- **Authorized redirect URIs:** `https://tgd-web-<stage>-<project-number>.us-central1.run.app/api/auth/google/callback`, one per stage the client serves. `gcloud run services list` shows the URLs.
+- **Client IDs** are public; they're in `deploy/api/run/service-<stage>.yaml`.
+- **Client secrets** go in Secret Manager as `google-oauth-client-secret-<stage>` (the secrets and their access are created by `infra/project/oauth.tf`). With the secret copied from the console:
+  `printf %s "$(pbpaste)" | gcloud secrets versions add google-oauth-client-secret-dev --data-file=-` (and beta, prod). Then redeploy, or wait for the next release.
+- **Who can sign in:** the invite list, per stage. See "Inviting teachers" in [`apps/api/README.md`](../apps/api/README.md).
+- While the consent screen is in "Testing", only its listed test users can sign in at all. Publish it (in-house scopes only: openid, email, profile; no Google review needed) before real teachers use it.
+
+### 4. Tell GitHub where to deploy
 
 `tofu output github_variables` (in `infra/project`) prints the four values. They are not secrets, so they are repository **variables**: repo → Settings → Secrets and variables → Actions → **Variables** tab → New repository variable, once each for `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_DEPLOYER_SA`, `GCP_WIF_PROVIDER`.
 
-### 4. Protect `main` (after the first PR has run CI once)
+### 5. Protect `main` (after the first PR has run CI once)
 
 GitHub → Settings → Rules → Rulesets → New branch ruleset, target `main`:
 
@@ -98,16 +109,14 @@ npm test                    # run all tests once (Vitest)
 npm run test:watch          # re-run tests as you edit
 npm run coverage            # tests + coverage gate, same as CI; HTML report in apps/web/coverage/index.html
 npx playwright install chromium   # once, downloads the test browser
-npm run e2e                 # end-to-end tests (desktop + phone) against a local production build
-BASE_URL=https://<stage-url> npm run e2e   # same tests against a deployed stage
+npm run e2e                 # end-to-end tests (desktop + phone); tests that sign in need BASE_URL=http://localhost:18080 (npm run stack)
+BASE_URL=https://<stage-url> npm run e2e   # against a deployed stage (sign-in tests skipped: real Google)
 npm exec -w @tgd/web -- playwright show-report   # open the last run's report (traces, screenshots)
 npm run build               # same build CI runs
 npm install <pkg> -w @tgd/web     # add a dependency to the web app (not the root)
-docker network create tgd   # once: run both production containers together, as in CI
-docker build -f apps/api/Dockerfile -t tgd-api:local . && docker run -d --rm --name api --network tgd tgd-api:local
-docker build -f apps/web/Dockerfile -t tgd-web:local . && \
-  docker run --rm --network tgd -p 8080:8080 -e API_ORIGIN=http://api:8080 tgd-web:local
-                            # website at http://localhost:8080, API at http://localhost:8080/api/health
+npm run db:up               # local Postgres + mock Google sign-in (any email; must be invited)
+npm run invite -w @tgd/api -- add teacher@example.test   # let that email sign in locally
+npm run stack               # all production containers together, as in CI: http://localhost:18080
 
 # --- gcloud account (personal config, separate from any work account) ---
 gcloud config configurations activate tgd       # switch to this project's account
@@ -151,12 +160,14 @@ git push -u origin feat/<short-name>             # then open the PR link git pri
 
 - **Rollout fails:** Cloud Deploy → the rollout → failed job → **Logs**, or `gcloud logging read 'resource.type="build"' --freshness=15m`. After fixing, click **Retry** on the failed job (no new release needed).
 
-- **Release step fails with permission denied:** check the `github-deployer` roles in step 4 and that the GitHub variables in step 7 match.
+- **Release step fails with permission denied:** check the `github-deployer` roles (`infra/project/iam.tf`) and that the GitHub variables in step 4 match.
 - **Site returns 403 Forbidden:** the services should be public through the `invoker-iam-disabled` annotation in `deploy/<app>/run/*.yaml`. If it isn't applied, run
   `gcloud run services add-iam-policy-binding tgd-web-<stage> --region=$REGION --member=allUsers --role=roles/run.invoker`.
 - **Beta smoke test fails:** Cloud Deploy → the rollout → **Verify** job logs. To dig deeper, run the full browser tests against beta: `BASE_URL=<beta-url> npm run e2e`.
+- **Sign-in fails with `redirect_uri_mismatch` at Google:** the stage's callback URL isn't in the OAuth client's redirect URIs (step 3).
+- **Sign-in sends you back to `/signin?error=not_invited`:** that email isn't on the stage's invite list (`npm run invite`). `failed`: check the API logs for "sign-in failed at the identity provider" (often a wrong client secret).
 - **End-to-end tests fail in CI:** the failed run has a `playwright-report` artifact. Download it, unzip, and open `index.html` for screenshots and a step-by-step trace.
 
 ## Later (not set up yet)
 
-Automatic promotion with bake time, canary rollouts, alarms and automatic rollback, deploy freeze windows, per-PR preview environments, a database, and Playwright tests as beta's verify step (they run in CI today).
+Automatic promotion with bake time, canary rollouts, alarms and automatic rollback, deploy freeze windows, per-PR preview environments, and Playwright tests as beta's verify step (they run in CI today). Sign-in beyond the invite list (self sign-up, school SSO).

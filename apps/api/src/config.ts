@@ -14,6 +14,14 @@ const EnvSchema = z.object({
   // Postgres connection string. In Cloud Run it comes from Secret Manager (db-url-<stage>);
   // locally it defaults to the Docker Compose database (`npm run db:up`).
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }).optional(),
+  // The website's address. The sign-in callback is built from it, and state-changing requests
+  // must come from it (Origin header). Locally: the Vite dev server.
+  PUBLIC_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://localhost:5173'),
+  // Who signs teachers in (OpenID Connect). Deployed: Google. Locally and in CI: the mock
+  // provider from compose.yaml, which accepts any client ID and secret.
+  OIDC_ISSUER: z.url({ protocol: /^https?$/ }).default('http://localhost:8089/default'),
+  OIDC_CLIENT_ID: z.string().min(1).default('tgd-local'),
+  OIDC_CLIENT_SECRET: z.string().min(1).default('local-secret'),
 })
 
 export type Stage = z.infer<typeof EnvSchema>['STAGE']
@@ -26,7 +34,19 @@ export interface Config {
   version: string
   gcpProject: string | undefined
   databaseUrl: string
+  /** The website's origin, e.g. https://tgd-web-dev-….run.app. No trailing slash. */
+  publicOrigin: string
+  oidc: {
+    issuer: string
+    clientId: string
+    clientSecret: string
+    /** Only the local mock provider is plain http; deployed stages must use https. */
+    allowInsecure: boolean
+  }
 }
+
+/** The only identity provider a deployed API may use. */
+export const GOOGLE_ISSUER = 'https://accounts.google.com'
 
 /** The Docker Compose database (compose.yaml). Only used when STAGE is local or test. */
 export const LOCAL_DATABASE_URL = 'postgres://tgd:tgd@127.0.0.1:55432/tgd'
@@ -38,9 +58,20 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error(`Invalid configuration:\n${z.prettifyError(result.error)}`)
   }
   const e = result.data
-  // A deployed API must never quietly fall back to a local default.
-  if (!e.DATABASE_URL && DEPLOYED.includes(e.STAGE)) {
-    throw new Error(`Invalid configuration:\nDATABASE_URL is required when STAGE is ${e.STAGE}`)
+  // A deployed API must never quietly fall back to a local default, or sign people in through
+  // anything but Google.
+  if (DEPLOYED.includes(e.STAGE)) {
+    const problems = [
+      !e.DATABASE_URL && 'DATABASE_URL is required',
+      !env.OIDC_CLIENT_ID && 'OIDC_CLIENT_ID is required',
+      !env.OIDC_CLIENT_SECRET && 'OIDC_CLIENT_SECRET is required',
+      !env.PUBLIC_ORIGIN && 'PUBLIC_ORIGIN is required',
+      env.PUBLIC_ORIGIN && !e.PUBLIC_ORIGIN.startsWith('https://') && 'PUBLIC_ORIGIN must be https',
+      e.OIDC_ISSUER !== GOOGLE_ISSUER && `OIDC_ISSUER must be ${GOOGLE_ISSUER}`,
+    ].filter(Boolean)
+    if (problems.length) {
+      throw new Error(`Invalid configuration:\n${problems.map((p) => `${p} when STAGE is ${e.STAGE}`).join('\n')}`)
+    }
   }
   return {
     port: e.PORT,
@@ -49,5 +80,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     version: e.APP_VERSION,
     gcpProject: e.GOOGLE_CLOUD_PROJECT,
     databaseUrl: e.DATABASE_URL ?? LOCAL_DATABASE_URL,
+    publicOrigin: new URL(e.PUBLIC_ORIGIN).origin,
+    oidc: {
+      issuer: e.OIDC_ISSUER,
+      clientId: e.OIDC_CLIENT_ID,
+      clientSecret: e.OIDC_CLIENT_SECRET,
+      allowInsecure: !DEPLOYED.includes(e.STAGE),
+    },
   }
 }

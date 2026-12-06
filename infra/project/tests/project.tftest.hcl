@@ -165,6 +165,24 @@ run "database_is_isolated_per_stage" {
   }
 }
 
+run "oauth_secret_is_isolated_per_stage" {
+  command = plan
+
+  assert {
+    condition     = google_clouddeploy_target.stage["api/prod"].deploy_parameters.webOrigin == "https://tgd-web-prod-123456789.us-central1.run.app" && google_clouddeploy_target.stage["api/dev"].deploy_parameters.webOrigin == "https://tgd-web-dev-123456789.us-central1.run.app"
+    error_message = "Each stage's API knows its own stage's website address (for the sign-in callback)."
+  }
+
+  assert {
+    condition = alltrue([
+      for stage in ["dev", "beta", "prod"] :
+      google_secret_manager_secret_iam_member.api_reads_oauth_client_secret[stage].member == "serviceAccount:${google_service_account.api_runtime[stage].email}" &&
+      google_secret_manager_secret.oauth_client_secret[stage].secret_id == "google-oauth-client-secret-${stage}"
+    ])
+    error_message = "Each stage's API account can read only its own stage's OAuth client secret."
+  }
+}
+
 run "stages_sort_by_order_not_name" {
   command = plan
   variables {

@@ -2,15 +2,15 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import pg from 'pg'
 import * as schema from './schema'
 
-/** What routes need from the database. Tests pass a fake. */
+/** What routes need from the database. */
 export interface Database {
+  /** Typed queries: `database.db.select().from(schema.classes)`. */
+  db: ReturnType<typeof drizzle<typeof schema>>
   /** Resolves if the database answers within the timeout; rejects otherwise. */
   ping(): Promise<void>
 }
 
 export interface DatabaseClient extends Database {
-  /** Typed queries: `client.db.select().from(schema.classes)`. */
-  db: ReturnType<typeof drizzle<typeof schema>>
   close(): Promise<void>
 }
 
