@@ -13,6 +13,7 @@ RUN npm run build --workspace @tgd/web
 
 # Stage 2: serve it with nginx (non-root image, listens on 8080 as Cloud Run expects)
 FROM nginxinc/nginx-unprivileged:1.27-alpine
-COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+# Rendered at startup with the API_ORIGIN environment variable (see the template).
+COPY apps/web/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
 EXPOSE 8080

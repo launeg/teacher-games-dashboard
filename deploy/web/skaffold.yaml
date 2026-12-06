@@ -1,4 +1,4 @@
-# Skaffold tells Cloud Deploy which manifest to deploy for each stage.
+# Skaffold tells Cloud Deploy which manifest to deploy for each stage (web app).
 # The image is built by GitHub Actions, not here ("build once, deploy everywhere").
 apiVersion: skaffold/v4beta7
 kind: Config
@@ -36,6 +36,8 @@ profiles:
                 echo "Checking $url"
                 curl -fsS -o /dev/null "$url/"
                 curl -fsS -o /dev/null "$url/teacher/games"
+                # The website forwards /api to this stage's API service (nginx proxy).
+                curl -fsS "$url/api/health" | grep -q '"status":"ok"'
               done
               echo "Smoke test passed"
   - name: prod

@@ -24,7 +24,7 @@ Teachers choose how they want to begin:
 ## Tech direction
 
 - React + TypeScript frontend
-- Backend API (implementation chosen in the first backend design PR)
+- Backend API: Node + [Hono](https://hono.dev) + Zod, with an OpenAPI description generated from the routes (`apps/api`)
 - PostgreSQL with JSONB activity definitions
 - Docker for local development
 - Playwright for end-to-end tests

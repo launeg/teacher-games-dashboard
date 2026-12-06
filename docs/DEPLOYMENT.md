@@ -3,26 +3,30 @@
 ## How code gets to production
 
 ```
-PR ──► GitHub Actions: lint, typecheck, tests + coverage, build, end-to-end tests on the Docker image ──► ci-ok (required to merge)
-merge to main ──► build image once (tag = commit SHA) ──► Artifact Registry
-               ──► Cloud Deploy release ──► dev (auto) ──► beta (smoke test) ──► prod (approval)
+PR ──► GitHub Actions: lint, typecheck, tests + coverage, build, end-to-end tests on both Docker images ──► ci-ok (required to merge)
+merge to main ──► build each image once (tag = commit SHA) ──► Artifact Registry
+               ──► one Cloud Deploy release per app ──► dev (auto) ──► beta (smoke test) ──► prod (approval)
 ```
 
-| Stage | Cloud Run service | How it gets there |
-|---|---|---|
-| dev (alpha) | `tgd-web-dev` | Automatically on every merge to `main` |
-| beta | `tgd-web-beta` | Click **Promote** in Cloud Deploy. Smoke test must pass |
-| prod | `tgd-web-prod` | Click **Promote**, then **Approve** |
+Two apps, each with its own pipeline (Cloud Deploy allows one Cloud Run service per target):
+
+| Stage | Website (`tgd-web` pipeline) | API (`tgd-api` pipeline) | How it gets there |
+|---|---|---|---|
+| dev (alpha) | `tgd-web-dev` | `tgd-api-dev` | Automatically on every merge to `main` |
+| beta | `tgd-web-beta` | `tgd-api-beta` | Click **Promote** in Cloud Deploy. Smoke test must pass |
+| prod | `tgd-web-prod` | `tgd-api-prod` | Click **Promote**, then **Approve** |
+
+The website's nginx forwards `/api/*` to the same stage's API service, so the browser only ever talks to one origin. Each stage's API address is set by OpenTofu (`apiOrigin` in `infra/project/deploy.tf`).
 
 The same image moves through every stage unchanged. Where to look:
 
 - **GitHub → Actions**: CI jobs for each PR and merge.
-- **GCP console → Cloud Deploy → `tgd-web`**: the pipeline, what's in each stage, promote/approve/rollback buttons.
+- **GCP console → Cloud Deploy → `tgd-web` / `tgd-api`**: the pipelines, what's in each stage, promote/approve/rollback buttons.
 - **GCP console → Cloud Run**: the live services and their URLs.
 
-Files: `apps/web/Dockerfile` + `apps/web/nginx.conf` (container), `deploy/` (Cloud Deploy pipeline and Cloud Run services), `.github/workflows/pipeline.yml` (CI + release).
+Files: `apps/<app>/Dockerfile` (containers; the website's nginx config is `apps/web/nginx.conf.template`), `deploy/<app>/` (Cloud Run services and smoke tests per stage), `infra/project/deploy.tf` (the pipelines), `.github/workflows/pipeline.yml` (CI + release).
 
-The repo is an npm workspaces monorepo: apps live in `apps/` (today just `apps/web`, package `@tgd/web`), shared code will live in `packages/`. Run every command below from the repo root; root scripts run the matching script in each workspace.
+The repo is an npm workspaces monorepo: apps live in `apps/` (`apps/web` is the website, package `@tgd/web`; `apps/api` is the API, package `@tgd/api`), shared code will live in `packages/`. Run every command below from the repo root; root scripts run the matching script in each workspace.
 
 Cost: everything scales to zero and stays within free tiers at prototype traffic. Each service is capped at 2–3 instances. Budget alerts are set below.
 
@@ -76,7 +80,7 @@ GitHub → Settings → Rules → Rulesets → New branch ruleset, target `main`
 ## Day to day
 
 - **Ship:** merge a PR. It lands in dev within a few minutes.
-- **Promote:** Cloud Deploy → `tgd-web` → the release → **Promote** (dev → beta, then beta → prod), then **Approve** for prod.
+- **Promote:** Cloud Deploy → the pipeline → the release → **Promote** (dev → beta, then beta → prod), then **Approve** for prod. By default promote `tgd-api` before `tgd-web`. It's a habit, not a requirement: both apps must work in either order and after either one is rolled back ("API changes" in AGENTS.md). The one real dependency is the first ever beta deploy: the website's smoke test calls `/api/health`, so `api-beta` must exist.
 - **Roll back:** Cloud Deploy → target → **Rollback**, or promote an older release.
 - **Find URLs:** `gcloud run services list --region=$REGION`.
 
@@ -85,7 +89,8 @@ GitHub → Settings → Rules → Rulesets → New branch ruleset, target `main`
 ```bash
 # --- Local development ---
 npm ci                      # install exact dependencies from package-lock.json
-npm run dev                 # web app dev server with hot reload (http://localhost:5173)
+npm run dev                 # web app dev server with hot reload (http://localhost:5173); forwards /api to :8081
+npm run dev:api             # API dev server with reload (http://localhost:8081/api/health), in a second terminal
 npm run lint                # same lint CI runs
 npm run typecheck           # TypeScript check (tsc -b), same as CI
 npm test                    # run all tests once (Vitest)
@@ -97,14 +102,17 @@ BASE_URL=https://<stage-url> npm run e2e   # same tests against a deployed stage
 npm exec -w @tgd/web -- playwright show-report   # open the last run's report (traces, screenshots)
 npm run build               # same build CI runs
 npm install <pkg> -w @tgd/web     # add a dependency to the web app (not the root)
-docker build -f apps/web/Dockerfile -t tgd-web:local . && docker run --rm -p 8080:8080 tgd-web:local
-                            # run the production container at http://localhost:8080
+docker network create tgd   # once: run both production containers together, as in CI
+docker build -f apps/api/Dockerfile -t tgd-api:local . && docker run -d --rm --name api --network tgd tgd-api:local
+docker build -f apps/web/Dockerfile -t tgd-web:local . && \
+  docker run --rm --network tgd -p 8080:8080 -e API_ORIGIN=http://api:8080 tgd-web:local
+                            # website at http://localhost:8080, API at http://localhost:8080/api/health
 
 # --- gcloud account (personal config, separate from any work account) ---
 gcloud config configurations activate tgd       # switch to this project's account
 gcloud config configurations activate default   # switch back
 gcloud config configurations list               # which one is active
-export REGION=us-central1 PIPE=tgd-web
+export REGION=us-central1 PIPE=tgd-web   # or PIPE=tgd-api (its targets are api-dev, api-beta, api-prod)
 
 # --- Live services ---
 gcloud run services list --region=$REGION                      # all stages + URLs
@@ -143,7 +151,7 @@ git push -u origin feat/<short-name>             # then open the PR link git pri
 - **Rollout fails:** Cloud Deploy → the rollout → failed job → **Logs**, or `gcloud logging read 'resource.type="build"' --freshness=15m`. After fixing, click **Retry** on the failed job (no new release needed).
 
 - **Release step fails with permission denied:** check the `github-deployer` roles in step 4 and that the GitHub variables in step 7 match.
-- **Site returns 403 Forbidden:** the services should be public through the `invoker-iam-disabled` annotation in `deploy/run/*.yaml`. If it isn't applied, run
+- **Site returns 403 Forbidden:** the services should be public through the `invoker-iam-disabled` annotation in `deploy/<app>/run/*.yaml`. If it isn't applied, run
   `gcloud run services add-iam-policy-binding tgd-web-<stage> --region=$REGION --member=allUsers --role=roles/run.invoker`.
 - **Beta smoke test fails:** Cloud Deploy → the rollout → **Verify** job logs. To dig deeper, run the full browser tests against beta: `BASE_URL=<beta-url> npm run e2e`.
 - **End-to-end tests fail in CI:** the failed run has a `playwright-report` artifact. Download it, unzip, and open `index.html` for screenshots and a step-by-step trace.

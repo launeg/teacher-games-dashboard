@@ -1,0 +1,10 @@
+// Node service. esbuild bundles it for production (build.mjs); tsc only type-checks.
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "types": ["node"]
+  },
+  "include": ["src", "vitest.config.ts"]
+}

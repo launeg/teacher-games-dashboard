@@ -6,6 +6,11 @@ export default defineConfig({
   plugins: [react()],
   // Served from the domain root on Cloud Run. Set VITE_BASE to host under a sub-path.
   base: process.env.VITE_BASE ?? '/',
+  // In development, forward /api to the API dev server (npm run dev:api), the same way
+  // nginx does in production, so the browser only ever talks to one origin.
+  server: {
+    proxy: { '/api': process.env.API_ORIGIN ?? 'http://localhost:8081' },
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
