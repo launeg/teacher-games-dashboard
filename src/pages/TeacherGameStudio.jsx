@@ -142,6 +142,7 @@ function TeacherGameStudio() {
                             <iframe
                                 title="Game Preview"
                                 srcDoc={generatedGame.content}
+                                sandbox="allow-scripts allow-modals"
                                 className="w-full h-80"
                             />
                         </div>
